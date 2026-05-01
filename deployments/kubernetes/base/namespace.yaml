@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gpukubeai
+  labels:
+    name: gpukubeai
+    app.kubernetes.io/name: gpukubeai
+    app.kubernetes.io/part-of: gpukubeai

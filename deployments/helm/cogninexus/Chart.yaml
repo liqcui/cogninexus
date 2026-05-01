@@ -1,0 +1,41 @@
+apiVersion: v2
+name: cogninexus
+description: A Helm chart for CogniNexus - Enterprise GPU Resource Management Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+keywords:
+  - gpu
+  - kubernetes
+  - machine-learning
+  - deep-learning
+  - resource-management
+
+maintainers:
+  - name: CogniNexus Team
+    email: support@cogninexus.io
+
+home: https://github.com/liqcui/cogninexus
+sources:
+  - https://github.com/liqcui/cogninexus
+
+dependencies:
+  - name: postgresql
+    version: "12.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+
+  - name: redis
+    version: "18.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+
+  - name: argo-workflows
+    version: "0.40.x"
+    repository: https://argoproj.github.io/argo-helm
+    condition: argo-workflows.enabled
+
+annotations:
+  category: Infrastructure
+  licenses: Apache-2.0

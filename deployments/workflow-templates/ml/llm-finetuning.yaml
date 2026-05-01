@@ -1,0 +1,538 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: llm-finetuning
+  namespace: cogninexus
+  labels:
+    category: ml
+    framework: huggingface
+    version: "1.0"
+  annotations:
+    description: "大语言模型LoRA微调模板，支持Llama/Mistral/Qwen等模型"
+    author: "CogniNexus Team"
+spec:
+  arguments:
+    parameters:
+    - name: base-model
+      value: "meta-llama/Llama-2-7b-hf"
+      description: "基础模型 (HuggingFace model ID)"
+    - name: dataset-name
+      value: "alpaca"
+      description: "数据集名称"
+    - name: gpu-count
+      value: "8"
+      description: "GPU数量"
+    - name: max-steps
+      value: "1000"
+      description: "最大训练步数"
+    - name: lora-r
+      value: "8"
+      description: "LoRA rank"
+    - name: lora-alpha
+      value: "32"
+      description: "LoRA alpha"
+    - name: learning-rate
+      value: "2e-4"
+      description: "学习率"
+    - name: per-device-batch-size
+      value: "4"
+      description: "每个GPU的batch size"
+    - name: gradient-accumulation-steps
+      value: "4"
+      description: "梯度累积步数"
+    - name: output-path
+      value: "/models/llm-finetuning"
+      description: "输出路径"
+
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: prepare-dataset
+        template: load-dataset
+        arguments:
+          parameters:
+          - name: dataset-name
+            value: "{{workflow.parameters.dataset-name}}"
+
+      - name: finetune
+        template: lora-finetune
+        dependencies: [prepare-dataset]
+        arguments:
+          parameters:
+          - name: base-model
+            value: "{{workflow.parameters.base-model}}"
+          - name: dataset-name
+            value: "{{workflow.parameters.dataset-name}}"
+          - name: gpu-count
+            value: "{{workflow.parameters.gpu-count}}"
+          - name: max-steps
+            value: "{{workflow.parameters.max-steps}}"
+          - name: lora-r
+            value: "{{workflow.parameters.lora-r}}"
+          - name: lora-alpha
+            value: "{{workflow.parameters.lora-alpha}}"
+          - name: learning-rate
+            value: "{{workflow.parameters.learning-rate}}"
+          - name: per-device-batch-size
+            value: "{{workflow.parameters.per-device-batch-size}}"
+          - name: gradient-accumulation-steps
+            value: "{{workflow.parameters.gradient-accumulation-steps}}"
+
+      - name: merge-adapters
+        template: merge-lora
+        dependencies: [finetune]
+        arguments:
+          parameters:
+          - name: base-model
+            value: "{{workflow.parameters.base-model}}"
+
+      - name: evaluate
+        template: eval-model
+        dependencies: [merge-adapters]
+
+      - name: save-model
+        template: save-to-storage
+        dependencies: [evaluate]
+        arguments:
+          parameters:
+          - name: source-path
+            value: "/models/merged"
+          - name: dest-path
+            value: "{{workflow.parameters.output-path}}"
+
+  - name: load-dataset
+    inputs:
+      parameters:
+      - name: dataset-name
+    container:
+      image: huggingface/transformers-pytorch-gpu:4.35.0
+      command: [python3]
+      args:
+      - -c
+      - |
+        from datasets import load_dataset
+        import os
+
+        dataset_name = "{{inputs.parameters.dataset-name}}"
+
+        print(f"📂 加载数据集: {dataset_name}")
+
+        try:
+            # 加载数据集
+            if dataset_name == "alpaca":
+                dataset = load_dataset("tatsu-lab/alpaca", split="train")
+            elif dataset_name == "belle":
+                dataset = load_dataset("BelleGroup/train_1M_CN", split="train[:100000]")
+            else:
+                # 尝试从HuggingFace加载
+                dataset = load_dataset(dataset_name, split="train")
+
+            print(f"✅ 数据集加载成功: {len(dataset)} 样本")
+
+            # 数据预处理
+            def format_instruction(sample):
+                if "instruction" in sample:
+                    instruction = sample["instruction"]
+                    input_text = sample.get("input", "")
+                    output = sample.get("output", "")
+
+                    if input_text:
+                        text = f"### Instruction:\n{instruction}\n\n### Input:\n{input_text}\n\n### Response:\n{output}"
+                    else:
+                        text = f"### Instruction:\n{instruction}\n\n### Response:\n{output}"
+
+                    return {"text": text}
+                return sample
+
+            dataset = dataset.map(format_instruction)
+
+            # 保存到本地
+            save_path = "/data/prepared_dataset"
+            dataset.save_to_disk(save_path)
+            print(f"💾 数据集已保存: {save_path}")
+
+        except Exception as e:
+            print(f"❌ 数据集加载失败: {e}")
+            print("   创建演示数据集...")
+
+            # 创建演示数据
+            demo_data = {
+                "text": [
+                    "### Instruction:\nWhat is AI?\n\n### Response:\nAI stands for Artificial Intelligence.",
+                    "### Instruction:\nExplain machine learning.\n\n### Response:\nMachine learning is a subset of AI."
+                ] * 500  # 1000条数据
+            }
+
+            from datasets import Dataset
+            dataset = Dataset.from_dict(demo_data)
+            save_path = "/data/prepared_dataset"
+            dataset.save_to_disk(save_path)
+            print(f"✅ 演示数据集已创建: {len(dataset)} 样本")
+      volumeMounts:
+      - name: data
+        mountPath: /data
+      - name: huggingface-cache
+        mountPath: /root/.cache/huggingface
+
+  - name: lora-finetune
+    inputs:
+      parameters:
+      - name: base-model
+      - name: dataset-name
+      - name: gpu-count
+      - name: max-steps
+      - name: lora-r
+      - name: lora-alpha
+      - name: learning-rate
+      - name: per-device-batch-size
+      - name: gradient-accumulation-steps
+    container:
+      image: huggingface/transformers-pytorch-gpu:4.35.0
+      command: [python3]
+      args:
+      - -c
+      - |
+        import torch
+        from transformers import (
+            AutoModelForCausalLM,
+            AutoTokenizer,
+            TrainingArguments,
+            Trainer,
+            DataCollatorForLanguageModeling
+        )
+        from peft import LoraConfig, get_peft_model, TaskType
+        from datasets import load_from_disk
+        import os
+        import json
+
+        # 参数
+        base_model = "{{inputs.parameters.base-model}}"
+        max_steps = int("{{inputs.parameters.max-steps}}")
+        lora_r = int("{{inputs.parameters.lora-r}}")
+        lora_alpha = int("{{inputs.parameters.lora-alpha}}")
+        learning_rate = float("{{inputs.parameters.learning-rate}}")
+        per_device_batch_size = int("{{inputs.parameters.per-device-batch-size}}")
+        gradient_accumulation_steps = int("{{inputs.parameters.gradient-accumulation-steps}}")
+
+        print(f"🚀 开始LLM微调")
+        print(f"   基础模型: {base_model}")
+        print(f"   GPU数量: {torch.cuda.device_count()}")
+        print(f"   最大步数: {max_steps}")
+        print(f"   LoRA rank: {lora_r}")
+        print(f"   Learning rate: {learning_rate}")
+
+        # 检查GPU
+        if not torch.cuda.is_available():
+            print("❌ CUDA不可用!")
+            exit(1)
+
+        num_gpus = torch.cuda.device_count()
+        print(f"✅ 使用 {num_gpus} 个GPU")
+
+        # 加载tokenizer
+        print(f"\n📦 加载tokenizer...")
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(
+                base_model,
+                trust_remote_code=True
+            )
+            if tokenizer.pad_token is None:
+                tokenizer.pad_token = tokenizer.eos_token
+            print(f"✅ Tokenizer加载成功")
+        except Exception as e:
+            print(f"❌ Tokenizer加载失败: {e}")
+            exit(1)
+
+        # 加载模型
+        print(f"\n📦 加载基础模型...")
+        try:
+            model = AutoModelForCausalLM.from_pretrained(
+                base_model,
+                torch_dtype=torch.float16,
+                device_map="auto",
+                trust_remote_code=True
+            )
+            print(f"✅ 模型加载成功")
+        except Exception as e:
+            print(f"❌ 模型加载失败: {e}")
+            exit(1)
+
+        # LoRA配置
+        print(f"\n🔧 配置LoRA...")
+        lora_config = LoraConfig(
+            r=lora_r,
+            lora_alpha=lora_alpha,
+            target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+            lora_dropout=0.05,
+            bias="none",
+            task_type=TaskType.CAUSAL_LM
+        )
+
+        model = get_peft_model(model, lora_config)
+        model.print_trainable_parameters()
+
+        # 加载数据集
+        print(f"\n📂 加载数据集...")
+        dataset = load_from_disk("/data/prepared_dataset")
+        print(f"✅ 数据集: {len(dataset)} 样本")
+
+        # Tokenize数据
+        def tokenize_function(examples):
+            return tokenizer(
+                examples["text"],
+                truncation=True,
+                max_length=512,
+                padding="max_length"
+            )
+
+        tokenized_dataset = dataset.map(
+            tokenize_function,
+            batched=True,
+            remove_columns=dataset.column_names
+        )
+
+        # 训练参数
+        output_dir = "/checkpoints/lora"
+        training_args = TrainingArguments(
+            output_dir=output_dir,
+            max_steps=max_steps,
+            per_device_train_batch_size=per_device_batch_size,
+            gradient_accumulation_steps=gradient_accumulation_steps,
+            learning_rate=learning_rate,
+            fp16=True,
+            logging_steps=10,
+            save_steps=100,
+            save_total_limit=3,
+            warmup_steps=100,
+            lr_scheduler_type="cosine",
+            optim="adamw_torch",
+            report_to="none"
+        )
+
+        # Data Collator
+        data_collator = DataCollatorForLanguageModeling(
+            tokenizer=tokenizer,
+            mlm=False
+        )
+
+        # Trainer
+        print(f"\n🏋️  开始训练...")
+        trainer = Trainer(
+            model=model,
+            args=training_args,
+            train_dataset=tokenized_dataset,
+            data_collator=data_collator,
+        )
+
+        # 训练
+        train_result = trainer.train()
+
+        # 保存模型
+        final_path = "/checkpoints/lora/final"
+        trainer.save_model(final_path)
+        print(f"\n✅ LoRA适配器已保存: {final_path}")
+
+        # 保存训练指标
+        metrics = {
+            "train_loss": train_result.training_loss,
+            "train_steps": max_steps,
+            "model": base_model,
+            "lora_r": lora_r,
+            "lora_alpha": lora_alpha
+        }
+
+        metrics_path = "/checkpoints/lora/metrics.json"
+        with open(metrics_path, 'w') as f:
+            json.dump(metrics, f, indent=2)
+        print(f"📈 训练指标已保存: {metrics_path}")
+
+        print(f"\n🎉 微调完成!")
+      resources:
+        limits:
+          nvidia.com/gpu: "{{inputs.parameters.gpu-count}}"
+          memory: "128Gi"
+          cpu: "32"
+        requests:
+          nvidia.com/gpu: "{{inputs.parameters.gpu-count}}"
+          memory: "64Gi"
+          cpu: "16"
+      volumeMounts:
+      - name: data
+        mountPath: /data
+      - name: checkpoints
+        mountPath: /checkpoints
+      - name: huggingface-cache
+        mountPath: /root/.cache/huggingface
+
+  - name: merge-lora
+    inputs:
+      parameters:
+      - name: base-model
+    container:
+      image: huggingface/transformers-pytorch-gpu:4.35.0
+      command: [python3]
+      args:
+      - -c
+      - |
+        from peft import PeftModel
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        import torch
+
+        base_model_name = "{{inputs.parameters.base-model}}"
+
+        print(f"🔗 合并LoRA适配器...")
+        print(f"   基础模型: {base_model_name}")
+
+        try:
+            # 加载基础模型
+            print(f"\n📦 加载基础模型...")
+            base_model = AutoModelForCausalLM.from_pretrained(
+                base_model_name,
+                torch_dtype=torch.float16,
+                device_map="auto",
+                trust_remote_code=True
+            )
+
+            # 加载LoRA适配器
+            print(f"\n📦 加载LoRA适配器...")
+            model = PeftModel.from_pretrained(
+                base_model,
+                "/checkpoints/lora/final"
+            )
+
+            # 合并
+            print(f"\n🔗 合并中...")
+            model = model.merge_and_unload()
+
+            # 保存合并后的模型
+            output_path = "/models/merged"
+            model.save_pretrained(output_path)
+            print(f"💾 合并后的模型已保存: {output_path}")
+
+            # 保存tokenizer
+            tokenizer = AutoTokenizer.from_pretrained(
+                base_model_name,
+                trust_remote_code=True
+            )
+            tokenizer.save_pretrained(output_path)
+            print(f"💾 Tokenizer已保存: {output_path}")
+
+            print(f"\n✅ LoRA适配器合并完成!")
+
+        except Exception as e:
+            print(f"❌ 合并失败: {e}")
+            exit(1)
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+          memory: "64Gi"
+        requests:
+          memory: "32Gi"
+      volumeMounts:
+      - name: checkpoints
+        mountPath: /checkpoints
+      - name: models
+        mountPath: /models
+      - name: huggingface-cache
+        mountPath: /root/.cache/huggingface
+
+  - name: eval-model
+    container:
+      image: huggingface/transformers-pytorch-gpu:4.35.0
+      command: [python3]
+      args:
+      - -c
+      - |
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        import torch
+        import json
+
+        print(f"🔍 评估模型...")
+
+        try:
+            # 加载模型
+            model = AutoModelForCausalLM.from_pretrained(
+                "/models/merged",
+                torch_dtype=torch.float16,
+                device_map="auto"
+            )
+            tokenizer = AutoTokenizer.from_pretrained("/models/merged")
+
+            # 测试生成
+            test_prompts = [
+                "### Instruction:\nWhat is machine learning?\n\n### Response:\n",
+                "### Instruction:\nExplain deep learning.\n\n### Response:\n"
+            ]
+
+            print(f"\n📝 测试生成:")
+            for prompt in test_prompts:
+                inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+                outputs = model.generate(
+                    **inputs,
+                    max_new_tokens=100,
+                    temperature=0.7,
+                    do_sample=True
+                )
+                response = tokenizer.decode(outputs[0], skip_special_tokens=True)
+                print(f"\nPrompt: {prompt[:50]}...")
+                print(f"Response: {response}")
+
+            # 保存评估结果
+            eval_results = {
+                "status": "success",
+                "test_prompts": len(test_prompts),
+                "model_path": "/models/merged"
+            }
+
+            with open("/models/merged/eval_results.json", 'w') as f:
+                json.dump(eval_results, f, indent=2)
+
+            print(f"\n✅ 评估完成!")
+
+        except Exception as e:
+            print(f"❌ 评估失败: {e}")
+      volumeMounts:
+      - name: models
+        mountPath: /models
+
+  - name: save-to-storage
+    inputs:
+      parameters:
+      - name: source-path
+      - name: dest-path
+    container:
+      image: minio/mc:latest
+      command: [sh]
+      args:
+      - -c
+      - |
+        echo "💾 保存模型到对象存储..."
+        mc alias set minio http://minio:9000 $MINIO_ACCESS_KEY $MINIO_SECRET_KEY
+        mc cp -r {{inputs.parameters.source-path}}/* minio/models/{{inputs.parameters.dest-path}}/
+        echo "✅ 模型已保存"
+      env:
+      - name: MINIO_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: access-key
+      - name: MINIO_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: secret-key
+      volumeMounts:
+      - name: models
+        mountPath: /models
+
+  volumes:
+  - name: data
+    emptyDir: {}
+  - name: checkpoints
+    emptyDir: {}
+  - name: models
+    emptyDir: {}
+  - name: huggingface-cache
+    persistentVolumeClaim:
+      claimName: huggingface-cache-pvc

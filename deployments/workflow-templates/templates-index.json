@@ -1,0 +1,354 @@
+{
+  "version": "1.0.0",
+  "last_updated": "2026-05-01",
+  "categories": {
+    "ml": {
+      "name": "机器学习训练",
+      "description": "各种深度学习框架的训练模板",
+      "icon": "🤖",
+      "templates": [
+        {
+          "id": "pytorch-training",
+          "name": "PyTorch分布式训练",
+          "description": "支持ResNet/VGG/EfficientNet等模型的分布式训练",
+          "framework": "pytorch",
+          "version": "1.0",
+          "file": "ml/pytorch-training.yaml",
+          "author": "CogniNexus Team",
+          "tags": ["pytorch", "distributed", "cnn", "resnet", "vgg"],
+          "parameters": [
+            {
+              "name": "model-name",
+              "type": "string",
+              "default": "resnet50",
+              "description": "模型名称",
+              "options": ["resnet50", "resnet18", "vgg16", "efficientnet-b0"],
+              "required": true
+            },
+            {
+              "name": "dataset-path",
+              "type": "string",
+              "default": "/data/imagenet",
+              "description": "数据集路径",
+              "required": true
+            },
+            {
+              "name": "gpu-count",
+              "type": "integer",
+              "default": 4,
+              "description": "GPU数量",
+              "min": 1,
+              "max": 16,
+              "required": true
+            },
+            {
+              "name": "epochs",
+              "type": "integer",
+              "default": 100,
+              "description": "训练轮数",
+              "min": 1,
+              "max": 1000,
+              "required": true
+            },
+            {
+              "name": "batch-size",
+              "type": "integer",
+              "default": 256,
+              "description": "Batch size (per GPU)",
+              "min": 1,
+              "max": 1024,
+              "required": true
+            },
+            {
+              "name": "learning-rate",
+              "type": "float",
+              "default": 0.1,
+              "description": "初始学习率",
+              "min": 0.0001,
+              "max": 1.0,
+              "required": true
+            },
+            {
+              "name": "optimizer",
+              "type": "string",
+              "default": "sgd",
+              "description": "优化器",
+              "options": ["sgd", "adam", "adamw"],
+              "required": true
+            },
+            {
+              "name": "output-path",
+              "type": "string",
+              "default": "/models/pytorch-training",
+              "description": "输出路径",
+              "required": false
+            }
+          ],
+          "requirements": {
+            "min_gpu": 1,
+            "min_memory_gb": 16,
+            "min_cpu_cores": 8,
+            "persistent_volumes": ["training-data-pvc"]
+          },
+          "estimated_duration": "2-8小时（取决于数据集大小和GPU数量）",
+          "difficulty": "中级"
+        },
+        {
+          "id": "llm-finetuning",
+          "name": "LLM LoRA微调",
+          "description": "大语言模型LoRA微调，支持Llama/Mistral/Qwen等模型",
+          "framework": "huggingface",
+          "version": "1.0",
+          "file": "ml/llm-finetuning.yaml",
+          "author": "CogniNexus Team",
+          "tags": ["llm", "lora", "huggingface", "llama", "mistral", "qwen"],
+          "parameters": [
+            {
+              "name": "base-model",
+              "type": "string",
+              "default": "meta-llama/Llama-2-7b-hf",
+              "description": "基础模型HuggingFace ID",
+              "required": true
+            },
+            {
+              "name": "dataset-name",
+              "type": "string",
+              "default": "alpaca",
+              "description": "数据集名称",
+              "options": ["alpaca", "belle"],
+              "required": true
+            },
+            {
+              "name": "gpu-count",
+              "type": "integer",
+              "default": 8,
+              "description": "GPU数量",
+              "min": 1,
+              "max": 16,
+              "required": true
+            },
+            {
+              "name": "max-steps",
+              "type": "integer",
+              "default": 1000,
+              "description": "最大训练步数",
+              "min": 100,
+              "max": 100000,
+              "required": true
+            },
+            {
+              "name": "lora-r",
+              "type": "integer",
+              "default": 8,
+              "description": "LoRA rank",
+              "min": 1,
+              "max": 128,
+              "required": false
+            },
+            {
+              "name": "lora-alpha",
+              "type": "integer",
+              "default": 32,
+              "description": "LoRA alpha",
+              "min": 1,
+              "max": 256,
+              "required": false
+            },
+            {
+              "name": "learning-rate",
+              "type": "float",
+              "default": 0.0002,
+              "description": "学习率",
+              "min": 0.00001,
+              "max": 0.01,
+              "required": false
+            },
+            {
+              "name": "per-device-batch-size",
+              "type": "integer",
+              "default": 4,
+              "description": "每个GPU的batch size",
+              "min": 1,
+              "max": 32,
+              "required": false
+            },
+            {
+              "name": "gradient-accumulation-steps",
+              "type": "integer",
+              "default": 4,
+              "description": "梯度累积步数",
+              "min": 1,
+              "max": 64,
+              "required": false
+            },
+            {
+              "name": "output-path",
+              "type": "string",
+              "default": "/models/llm-finetuning",
+              "description": "输出路径",
+              "required": false
+            }
+          ],
+          "requirements": {
+            "min_gpu": 4,
+            "min_memory_gb": 64,
+            "min_cpu_cores": 16,
+            "persistent_volumes": ["huggingface-cache-pvc"]
+          },
+          "estimated_duration": "4-12小时（取决于模型大小和步数）",
+          "difficulty": "高级"
+        }
+      ]
+    },
+    "testing": {
+      "name": "性能测试",
+      "description": "GPU和系统性能基准测试",
+      "icon": "⚡",
+      "templates": [
+        {
+          "id": "gpu-benchmark",
+          "name": "GPU基准测试",
+          "description": "GPU压力测试和CUDA性能评估",
+          "framework": "cuda",
+          "version": "1.0",
+          "file": "testing/gpu-benchmark.yaml",
+          "author": "CogniNexus Team",
+          "tags": ["gpu", "benchmark", "cuda", "stress", "performance"],
+          "parameters": [
+            {
+              "name": "gpu-count",
+              "type": "integer",
+              "default": 1,
+              "description": "GPU数量",
+              "min": 1,
+              "max": 16,
+              "required": true
+            },
+            {
+              "name": "duration",
+              "type": "integer",
+              "default": 60,
+              "description": "压力测试时长（秒）",
+              "min": 10,
+              "max": 3600,
+              "required": true
+            },
+            {
+              "name": "test-type",
+              "type": "string",
+              "default": "full",
+              "description": "测试类型",
+              "options": ["full", "stress", "cuda", "memory"],
+              "required": true
+            }
+          ],
+          "requirements": {
+            "min_gpu": 1,
+            "min_memory_gb": 4,
+            "min_cpu_cores": 2
+          },
+          "estimated_duration": "1-10分钟（取决于测试时长）",
+          "difficulty": "初级"
+        },
+        {
+          "id": "comprehensive-benchmark",
+          "name": "全维度性能测试",
+          "description": "GPU/CPU/内存/网络/存储综合评估",
+          "framework": "system",
+          "version": "1.0",
+          "file": "testing/comprehensive-benchmark.yaml",
+          "author": "CogniNexus Team",
+          "tags": ["comprehensive", "cpu", "gpu", "memory", "network", "storage"],
+          "parameters": [
+            {
+              "name": "gpu-count",
+              "type": "integer",
+              "default": 1,
+              "description": "GPU数量",
+              "min": 0,
+              "max": 16,
+              "required": true
+            },
+            {
+              "name": "test-duration",
+              "type": "integer",
+              "default": 60,
+              "description": "单项测试时长（秒）",
+              "min": 10,
+              "max": 600,
+              "required": true
+            }
+          ],
+          "requirements": {
+            "min_gpu": 0,
+            "min_memory_gb": 4,
+            "min_cpu_cores": 4
+          },
+          "estimated_duration": "5-15分钟（取决于测试时长）",
+          "difficulty": "初级"
+        }
+      ]
+    },
+    "analysis": {
+      "name": "结果分析",
+      "description": "AI驱动的智能分析和报告生成",
+      "icon": "📊",
+      "templates": [
+        {
+          "id": "ai-analysis-loop",
+          "name": "AI分析闭环",
+          "description": "自动收集工作流结果并进行AI智能分析",
+          "framework": "ai",
+          "version": "1.0",
+          "file": "analysis/ai-analysis-loop.yaml",
+          "author": "CogniNexus Team",
+          "tags": ["ai", "analysis", "llm", "automation"],
+          "parameters": [
+            {
+              "name": "target-workflow-id",
+              "type": "string",
+              "default": "",
+              "description": "要分析的工作流ID",
+              "required": true
+            },
+            {
+              "name": "analysis-type",
+              "type": "string",
+              "default": "training",
+              "description": "分析类型",
+              "options": ["training", "benchmark"],
+              "required": true
+            },
+            {
+              "name": "use-llm",
+              "type": "boolean",
+              "default": true,
+              "description": "是否使用LLM深度分析",
+              "required": false
+            },
+            {
+              "name": "llm-model",
+              "type": "string",
+              "default": "claude-3-5-sonnet-20241022",
+              "description": "LLM模型名称",
+              "options": ["claude-3-5-sonnet-20241022", "gpt-4", "gpt-4-turbo"],
+              "required": false
+            }
+          ],
+          "requirements": {
+            "min_gpu": 0,
+            "min_memory_gb": 2,
+            "min_cpu_cores": 1
+          },
+          "estimated_duration": "2-5分钟",
+          "difficulty": "初级"
+        }
+      ]
+    }
+  },
+  "statistics": {
+    "total_templates": 5,
+    "total_categories": 3,
+    "frameworks": ["pytorch", "huggingface", "cuda", "system", "ai"]
+  }
+}

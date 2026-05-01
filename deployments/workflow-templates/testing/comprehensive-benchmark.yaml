@@ -1,0 +1,451 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: comprehensive-benchmark
+  namespace: cogninexus
+  labels:
+    category: testing
+    type: comprehensive
+    version: "1.0"
+  annotations:
+    description: "全维度性能测试：GPU/CPU/内存/网络/存储综合评估"
+    author: "CogniNexus Team"
+spec:
+  arguments:
+    parameters:
+    - name: gpu-count
+      value: "1"
+      description: "GPU数量"
+    - name: test-duration
+      value: "60"
+      description: "单项测试时长（秒）"
+
+  templates:
+  - name: main
+    dag:
+      tasks:
+      # 系统信息收集
+      - name: system-info
+        template: collect-system-info
+
+      # GPU性能测试
+      - name: gpu-test
+        template: gpu-performance
+        dependencies: [system-info]
+
+      # CPU性能测试
+      - name: cpu-test
+        template: cpu-stress
+        dependencies: [system-info]
+
+      # 内存带宽测试
+      - name: memory-test
+        template: memory-bandwidth
+        dependencies: [system-info]
+
+      # 网络带宽测试
+      - name: network-test
+        template: network-bandwidth
+        dependencies: [system-info]
+
+      # 存储I/O测试
+      - name: storage-test
+        template: storage-io
+        dependencies: [system-info]
+
+      # 汇总所有结果
+      - name: aggregate
+        template: aggregate-results
+        dependencies: [gpu-test, cpu-test, memory-test, network-test, storage-test]
+
+  - name: collect-system-info
+    container:
+      image: ubuntu:22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "🖥️  收集系统信息..."
+        echo ""
+
+        # 安装工具
+        apt-get update -qq > /dev/null 2>&1
+        apt-get install -y -qq lshw util-linux procps > /dev/null 2>&1
+
+        echo "==================== CPU信息 ===================="
+        lscpu | grep -E "Model name|CPU\(s\)|Thread|Core|Socket|MHz"
+
+        echo ""
+        echo "==================== 内存信息 ===================="
+        free -h
+
+        echo ""
+        echo "==================== 磁盘信息 ===================="
+        df -h
+
+        echo ""
+        echo "==================== 网络接口 ===================="
+        ip addr show | grep -E "^[0-9]:|inet "
+
+        echo ""
+        echo "✅ 系统信息收集完成"
+
+        # 保存系统信息
+        mkdir -p /results
+        cat > /results/system_info.json <<EOF
+        {
+          "cpu_cores": $(nproc),
+          "memory_total_gb": $(free -g | awk '/^Mem:/{print $2}'),
+          "hostname": "$(hostname)",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: gpu-performance
+    container:
+      image: nvidia/cuda:12.0.0-base-ubuntu22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        echo "🎮 GPU性能测试"
+        echo ""
+
+        if ! command -v nvidia-smi &> /dev/null; then
+            echo "⚠️  nvidia-smi未找到，跳过GPU测试"
+            exit 0
+        fi
+
+        echo "==================== GPU详情 ===================="
+        nvidia-smi --query-gpu=index,name,driver_version,memory.total,utilization.gpu,temperature.gpu,power.draw --format=csv
+
+        echo ""
+        echo "==================== GPU使用监控 (30秒) ===================="
+
+        for i in {1..30}; do
+          nvidia-smi --query-gpu=utilization.gpu,utilization.memory,temperature.gpu --format=csv,noheader,nounits
+          sleep 1
+        done
+
+        echo ""
+        echo "✅ GPU测试完成"
+
+        # 保存结果
+        mkdir -p /results
+        GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+        GPU_MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
+
+        cat > /results/gpu_test.json <<EOF
+        {
+          "test": "gpu-performance",
+          "gpu_name": "$GPU_NAME",
+          "gpu_memory_mb": $GPU_MEM,
+          "gpu_count": {{workflow.parameters.gpu-count}},
+          "status": "completed",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      resources:
+        limits:
+          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: cpu-stress
+    container:
+      image: ubuntu:22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "⚡ CPU压力测试"
+        echo ""
+
+        # 安装stress-ng
+        apt-get update -qq > /dev/null 2>&1
+        apt-get install -y -qq stress-ng > /dev/null 2>&1
+
+        CPU_COUNT=$(nproc)
+        DURATION={{workflow.parameters.test-duration}}
+
+        echo "CPU核心数: $CPU_COUNT"
+        echo "测试时长: ${DURATION}秒"
+        echo ""
+
+        echo "==================== CPU压力测试 ===================="
+        stress-ng --cpu $CPU_COUNT --timeout ${DURATION}s --metrics-brief
+
+        echo ""
+        echo "✅ CPU测试完成"
+
+        # 保存结果
+        mkdir -p /results
+        cat > /results/cpu_test.json <<EOF
+        {
+          "test": "cpu-stress",
+          "cpu_cores": $CPU_COUNT,
+          "duration_seconds": $DURATION,
+          "status": "completed",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      resources:
+        requests:
+          cpu: "4"
+          memory: "4Gi"
+        limits:
+          cpu: "8"
+          memory: "8Gi"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: memory-bandwidth
+    container:
+      image: ubuntu:22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "💾 内存带宽测试"
+        echo ""
+
+        # 安装sysbench
+        apt-get update -qq > /dev/null 2>&1
+        apt-get install -y -qq sysbench > /dev/null 2>&1
+
+        echo "==================== 内存性能测试 ===================="
+        sysbench memory --memory-total-size=10G --memory-oper=write run
+
+        echo ""
+        echo "==================== 内存信息 ===================="
+        free -h
+
+        echo ""
+        echo "✅ 内存测试完成"
+
+        # 保存结果
+        mkdir -p /results
+        TOTAL_MEM=$(free -g | awk '/^Mem:/{print $2}')
+
+        cat > /results/memory_test.json <<EOF
+        {
+          "test": "memory-bandwidth",
+          "total_memory_gb": $TOTAL_MEM,
+          "test_size_gb": 10,
+          "status": "completed",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: network-bandwidth
+    container:
+      image: ubuntu:22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "🌐 网络性能测试"
+        echo ""
+
+        # 安装iperf3
+        apt-get update -qq > /dev/null 2>&1
+        apt-get install -y -qq iperf3 curl > /dev/null 2>&1
+
+        echo "==================== 网络接口信息 ===================="
+        ip addr show | grep -E "^[0-9]:|inet "
+
+        echo ""
+        echo "==================== 网络连通性测试 ===================="
+        # 测试到公网的连通性
+        echo "测试到 8.8.8.8..."
+        ping -c 4 8.8.8.8 || echo "⚠️  无法连接到公网"
+
+        echo ""
+        echo "==================== DNS解析测试 ===================="
+        nslookup google.com || echo "⚠️  DNS解析失败"
+
+        echo ""
+        echo "✅ 网络测试完成"
+
+        # 保存结果
+        mkdir -p /results
+        cat > /results/network_test.json <<EOF
+        {
+          "test": "network-bandwidth",
+          "status": "completed",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: storage-io
+    container:
+      image: ubuntu:22.04
+      command: [bash]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "💿 存储I/O性能测试"
+        echo ""
+
+        # 安装fio
+        apt-get update -qq > /dev/null 2>&1
+        apt-get install -y -qq fio > /dev/null 2>&1
+
+        echo "==================== 顺序写入测试 ===================="
+        fio --name=seq-write --rw=write --bs=1M --size=1G --numjobs=1 --runtime=30 --time_based --group_reporting --directory=/tmp
+
+        echo ""
+        echo "==================== 顺序读取测试 ===================="
+        fio --name=seq-read --rw=read --bs=1M --size=1G --numjobs=1 --runtime=30 --time_based --group_reporting --directory=/tmp
+
+        echo ""
+        echo "==================== 随机读写测试 ===================="
+        fio --name=rand-rw --rw=randrw --bs=4K --size=1G --numjobs=4 --runtime=30 --time_based --group_reporting --directory=/tmp
+
+        echo ""
+        echo "✅ 存储I/O测试完成"
+
+        # 保存结果
+        mkdir -p /results
+        DISK_SIZE=$(df -BG /tmp | awk 'NR==2{print $2}' | sed 's/G//')
+
+        cat > /results/storage_test.json <<EOF
+        {
+          "test": "storage-io",
+          "disk_size_gb": $DISK_SIZE,
+          "test_size_gb": 1,
+          "status": "completed",
+          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        }
+        EOF
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: aggregate-results
+    container:
+      image: python:3.11-slim
+      command: [python3]
+      args:
+      - -c
+      - |
+        import json
+        import os
+        from datetime import datetime
+
+        print("📊 汇总全维度测试结果...")
+        print("")
+
+        results_dir = "/results"
+        summary = {
+            "workflow_id": "{{workflow.name}}",
+            "test_type": "comprehensive-benchmark",
+            "gpu_count": int("{{workflow.parameters.gpu-count}}"),
+            "test_duration": int("{{workflow.parameters.test-duration}}"),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "system_info": {},
+            "test_results": {}
+        }
+
+        # 读取所有测试结果
+        result_files = [
+            "system_info.json",
+            "gpu_test.json",
+            "cpu_test.json",
+            "memory_test.json",
+            "network_test.json",
+            "storage_test.json"
+        ]
+
+        for filename in result_files:
+            filepath = os.path.join(results_dir, filename)
+            if os.path.exists(filepath):
+                with open(filepath, 'r') as f:
+                    data = json.load(f)
+
+                    if filename == "system_info.json":
+                        summary["system_info"] = data
+                    else:
+                        test_name = data.get("test", filename.replace(".json", ""))
+                        summary["test_results"][test_name] = data
+
+        # 生成报告
+        print("="*60)
+        print("🎉 全维度性能测试总结报告")
+        print("="*60)
+        print(f"工作流ID: {summary['workflow_id']}")
+        print(f"测试时间: {summary['timestamp']}")
+        print("")
+
+        print("📌 系统信息:")
+        if summary["system_info"]:
+            print(f"  CPU核心: {summary['system_info'].get('cpu_cores', 'N/A')}")
+            print(f"  内存: {summary['system_info'].get('memory_total_gb', 'N/A')} GB")
+            print(f"  主机名: {summary['system_info'].get('hostname', 'N/A')}")
+        print("")
+
+        print("📌 测试结果:")
+        for test_name, test_data in summary["test_results"].items():
+            status = test_data.get("status", "unknown")
+            emoji = "✅" if status == "completed" else "❌"
+            print(f"  {emoji} {test_name}: {status}")
+
+        print("")
+        print("="*60)
+
+        # 计算综合评分（简化版）
+        completed_tests = sum(1 for t in summary["test_results"].values() if t.get("status") == "completed")
+        total_tests = len(summary["test_results"])
+        score = (completed_tests / total_tests * 100) if total_tests > 0 else 0
+
+        summary["overall_score"] = round(score, 2)
+        summary["completed_tests"] = completed_tests
+        summary["total_tests"] = total_tests
+
+        print(f"🏆 综合评分: {summary['overall_score']}/100")
+        print(f"   完成测试: {completed_tests}/{total_tests}")
+        print("")
+
+        # 保存总结
+        summary_path = os.path.join(results_dir, "comprehensive_summary.json")
+        with open(summary_path, 'w') as f:
+            json.dump(summary, f, indent=2)
+
+        print(f"💾 报告已保存: {summary_path}")
+        print("\n✅ 全维度性能测试完成!")
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: test-summary
+        path: /results/comprehensive_summary.json
+      - name: all-results
+        path: /results
+        archive:
+          none: {}
+
+  volumes:
+  - name: results
+    emptyDir: {}

@@ -1,0 +1,165 @@
+# Development Environment Values for CogniNexus
+
+# Override global settings
+global:
+  domain: dev.cogninexus.local
+  imagePullPolicy: Always
+
+# Namespace
+namespace: cogninexus-dev
+
+# PostgreSQL - use in-cluster for dev
+postgresql:
+  enabled: true
+  auth:
+    password: devpassword
+  primary:
+    persistence:
+      size: 10Gi
+    resources:
+      requests:
+        memory: 512Mi
+        cpu: 250m
+      limits:
+        memory: 1Gi
+        cpu: 500m
+
+# Redis - use in-cluster for dev
+redis:
+  enabled: true
+  auth:
+    password: devpassword
+  master:
+    persistence:
+      size: 2Gi
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 200m
+
+# Reduce replicas for dev
+authService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 100m
+    limits:
+      memory: 256Mi
+      cpu: 200m
+
+gpuResourceService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 200m
+    limits:
+      memory: 512Mi
+      cpu: 400m
+
+jobManagerService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+schedulerService:
+  replicaCount: 1
+
+workflowService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+monitorService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+billingService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+aiGatewayService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+tenantService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+imageService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+auditService:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+frontend:
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+
+# API Gateway
+apiGateway:
+  replicaCount: 1
+  tls:
+    enabled: false
+
+# Ingress - no TLS for dev
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  hosts:
+    - host: dev.cogninexus.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Monitoring - disabled for dev
+monitoring:
+  enabled: false
+
+# GPU Operator - optional for dev
+gpuOperator:
+  enabled: false
+
+# MinIO - smaller for dev
+minio:
+  enabled: true
+  mode: standalone
+  replicas: 1
+  persistence:
+    size: 10Gi
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 200m
+
+# Configuration
+config:
+  logLevel: debug
+  environment: development
+
+# Backup - disabled for dev
+backup:
+  enabled: false

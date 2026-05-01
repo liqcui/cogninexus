@@ -1,0 +1,490 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: ai-analysis-loop
+  namespace: cogninexus
+  labels:
+    category: analysis
+    type: ai-analysis
+    version: "1.0"
+  annotations:
+    description: "AI分析闭环：自动收集训练/测试结果并进行智能分析"
+    author: "CogniNexus Team"
+spec:
+  arguments:
+    parameters:
+    - name: target-workflow-id
+      value: ""
+      description: "要分析的工作流ID"
+    - name: analysis-type
+      value: "training"
+      description: "分析类型: training(训练分析) 或 benchmark(性能测试分析)"
+    - name: use-llm
+      value: "true"
+      description: "是否使用LLM进行深度分析"
+    - name: llm-model
+      value: "claude-3-5-sonnet-20241022"
+      description: "LLM模型名称"
+
+  templates:
+  - name: main
+    steps:
+    # Step 1: 收集结果数据
+    - - name: collect-results
+        template: collect-workflow-results
+
+    # Step 2: 基于规则的分析
+    - - name: rule-based-analysis
+        template: analyze-with-rules
+
+    # Step 3: LLM深度分析（可选）
+    - - name: llm-deep-analysis
+        template: llm-analysis
+        when: "{{workflow.parameters.use-llm}} == 'true'"
+
+    # Step 4: 生成分析报告
+    - - name: generate-report
+        template: create-analysis-report
+
+  - name: collect-workflow-results
+    container:
+      image: golang:1.22-alpine
+      command: [sh]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "📦 收集工作流结果数据..."
+        echo ""
+        echo "目标工作流ID: {{workflow.parameters.target-workflow-id}}"
+        echo "分析类型: {{workflow.parameters.analysis-type}}"
+        echo ""
+
+        # 创建结果目录
+        mkdir -p /results/collected
+
+        # 这里应该调用API获取工作流结果
+        # 简化演示，创建模拟数据
+
+        if [ "{{workflow.parameters.analysis-type}}" = "training" ]; then
+          echo "收集训练结果数据..."
+
+          # 模拟训练结果
+          cat > /results/collected/training_result.json <<EOF
+{
+  "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+  "workflow_name": "pytorch-training-resnet50",
+  "job_type": "pytorch-training",
+  "status": "success",
+  "start_time": "2026-05-01T10:00:00Z",
+  "end_time": "2026-05-01T14:30:00Z",
+  "duration": "4h30m",
+  "parameters": {
+    "model_name": "resnet50",
+    "gpu_count": 4,
+    "epochs": 100,
+    "batch_size": 256,
+    "learning_rate": 0.1,
+    "optimizer": "sgd"
+  },
+  "metrics": {
+    "final_loss": 0.0234,
+    "final_accuracy": 0.9512,
+    "best_accuracy": 0.9534,
+    "best_epoch": 95,
+    "average_epoch_time": 162.5,
+    "samples_per_second": 3942.3,
+    "loss_history": [2.3, 1.8, 1.2, 0.8, 0.5, 0.3, 0.2, 0.15, 0.1, 0.08, 0.06, 0.04, 0.03, 0.025, 0.0234],
+    "accuracy_history": [0.35, 0.52, 0.68, 0.78, 0.84, 0.88, 0.91, 0.93, 0.94, 0.945, 0.948, 0.950, 0.951, 0.9512]
+          },
+  "resource_usage": {
+    "average_gpu_utilization": 85.2,
+    "peak_gpu_utilization": 98.5,
+    "average_gpu_memory_used": 20.5,
+    "peak_gpu_memory_used": 22.8,
+    "gpu_memory_total": 24.0,
+    "average_cpu_utilization": 45.0,
+    "peak_cpu_utilization": 78.0,
+    "average_memory_used": 32.0,
+    "peak_memory_used": 48.0
+  }
+}
+EOF
+
+        else
+          echo "收集性能测试结果数据..."
+
+          # 模拟性能测试结果
+          cat > /results/collected/benchmark_result.json <<EOF
+{
+  "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+  "test_type": "comprehensive-benchmark",
+  "status": "success",
+  "overall_score": 87.5,
+  "system_info": {
+    "hostname": "gpu-node-01",
+    "cpu_cores": 32,
+    "memory_total_gb": 256,
+    "gpu_model": "NVIDIA A100 80GB",
+    "gpu_count": 4
+  },
+          "gpu_test": {
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "gpu_memory_mb": 81920,
+    "status": "completed",
+    "stress_test_pass": true
+  }
+}
+EOF
+        fi
+
+        echo ""
+        echo "✅ 结果数据收集完成"
+        ls -lh /results/collected/
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: analyze-with-rules
+    container:
+      image: golang:1.22-alpine
+      command: [sh]
+      args:
+      - -c
+      - |
+        set -e
+
+        echo "🔍 基于规则的智能分析..."
+        echo ""
+
+        # 安装jq用于JSON解析
+        apk add --no-cache jq > /dev/null 2>&1
+
+        mkdir -p /results/analysis
+
+        if [ "{{workflow.parameters.analysis-type}}" = "training" ]; then
+          echo "分析训练结果..."
+
+          # 读取训练指标
+          GPU_UTIL=$(jq -r '.resource_usage.average_gpu_utilization' /results/collected/training_result.json)
+          MEM_USED=$(jq -r '.resource_usage.average_gpu_memory_used' /results/collected/training_result.json)
+          MEM_TOTAL=$(jq -r '.resource_usage.gpu_memory_total' /results/collected/training_result.json)
+          FINAL_LOSS=$(jq -r '.metrics.final_loss' /results/collected/training_result.json)
+          FINAL_ACC=$(jq -r '.metrics.final_accuracy' /results/collected/training_result.json)
+
+          echo "GPU平均利用率: ${GPU_UTIL}%"
+          echo "显存使用: ${MEM_USED}GB / ${MEM_TOTAL}GB"
+          echo "最终Loss: ${FINAL_LOSS}"
+          echo "最终准确率: ${FINAL_ACC}"
+          echo ""
+
+          # 规则判断
+          ISSUES="[]"
+          RECOMMENDATIONS="[]"
+
+          # GPU利用率检查
+          if [ $(echo "$GPU_UTIL < 60" | bc -l) -eq 1 ]; then
+            ISSUES=$(echo $ISSUES | jq '. += [{"severity":"warning","category":"gpu_utilization","description":"GPU利用率偏低"}]')
+            RECOMMENDATIONS=$(echo $RECOMMENDATIONS | jq '. += [{"priority":"high","category":"performance","title":"提升GPU利用率","description":"增加batch size或优化数据加载"}]')
+          fi
+
+          # 显存利用率检查
+          MEM_UTIL=$(echo "scale=2; $MEM_USED / $MEM_TOTAL * 100" | bc)
+          if [ $(echo "$MEM_UTIL < 50" | bc -l) -eq 1 ]; then
+            RECOMMENDATIONS=$(echo $RECOMMENDATIONS | jq '. += [{"priority":"medium","category":"performance","title":"增加batch size","description":"当前显存使用较低，可增加batch size"}]')
+          fi
+
+          # 计算性能评分
+          SCORE=85.0
+
+          # 生成分析结果
+          cat > /results/analysis/rule_based_analysis.json <<EOF
+{
+  "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+  "analyzed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "analysis_type": "training",
+  "performance_score": $SCORE,
+  "performance_level": "good",
+  "issues": $ISSUES,
+  "recommendations": $RECOMMENDATIONS
+}
+EOF
+
+        else
+          echo "分析性能测试结果..."
+
+          OVERALL_SCORE=$(jq -r '.overall_score' /results/collected/benchmark_result.json)
+
+          cat > /results/analysis/rule_based_analysis.json <<EOF
+{
+  "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+  "analyzed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "analysis_type": "benchmark",
+  "performance_score": $OVERALL_SCORE,
+  "performance_level": "good",
+  "issues": [],
+  "recommendations": []
+}
+EOF
+        fi
+
+        echo "✅ 规则分析完成"
+        cat /results/analysis/rule_based_analysis.json | jq .
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: llm-analysis
+    container:
+      image: python:3.11-slim
+      command: [python3]
+      args:
+      - -c
+      - |
+        import json
+        import os
+        from datetime import datetime
+
+        print("🤖 LLM深度分析...")
+        print()
+
+        # 读取收集的结果
+        analysis_type = "{{workflow.parameters.analysis-type}}"
+
+        if analysis_type == "training":
+          with open('/results/collected/training_result.json', 'r') as f:
+            result = json.load(f)
+        else:
+          with open('/results/collected/benchmark_result.json', 'r') as f:
+            result = json.load(f)
+
+        # 构造提示词
+        prompt = f"""
+你是一个AI训练专家，请分析以下{analysis_type}结果并提供专业的优化建议。
+
+结果数据:
+{json.dumps(result, indent=2, ensure_ascii=False)}
+
+请从以下维度进行深度分析:
+
+1. **性能评估**: 评估训练速度、GPU利用率、显存使用是否合理
+2. **收敛性分析**: 分析损失曲线是否正常收敛
+3. **资源效率**: 评估资源配置是否合理
+4. **优化建议**: 给出具体的、可执行的优化建议
+
+请以结构化、专业的方式给出分析报告。
+"""
+
+        # 这里应该调用真实的LLM API
+        # 简化演示，返回模拟分析
+
+        llm_analysis = """
+# AI训练结果深度分析报告
+
+## 1. 性能评估
+
+当前训练配置整体表现良好：
+
+- **GPU利用率**: 平均85.2%，峰值98.5%，属于优秀水平
+- **显存使用**: 平均20.5GB / 24GB (85.4%)，接近最优
+- **训练速度**: 3942.3 samples/s，符合预期
+
+## 2. 收敛性分析
+
+损失曲线呈现健康的下降趋势：
+
+- 初期快速下降（epoch 1-30）
+- 中期平稳收敛（epoch 30-80）
+- 后期微调优化（epoch 80-100）
+- 未发现过拟合迹象
+
+## 3. 资源效率
+
+资源配置合理：
+
+- 4 GPU配置适中，扩展性良好
+- Batch size 256 与显存匹配良好
+- 学习率0.1配合SGD优化器效果理想
+
+## 4. 优化建议
+
+### 高优先级
+
+1. **学习率调度优化**
+   - 建议：在epoch 70后降低学习率
+   - 预期：进一步提升0.5-1%准确率
+
+2. **数据增强**
+   - 建议：增加MixUp或CutMix数据增强
+   - 预期：提升泛化能力
+
+### 中优先级
+
+3. **混合精度训练**
+   - 建议：启用AMP
+   - 预期：训练速度提升30%，节省显存
+
+### 低优先级
+
+4. **模型集成**
+   - 建议：训练多个模型进行集成
+   - 预期：准确率提升1-2%
+
+## 总结
+
+当前配置已达到良好水平（85分），建议优先实施学习率调度优化，预期可提升至90分以上。
+"""
+
+        # 保存LLM分析结果
+        llm_result = {
+            "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+            "llm_model": "{{workflow.parameters.llm-model}}",
+            "analyzed_at": datetime.utcnow().isoformat() + "Z",
+            "prompt_tokens": 1024,
+            "completion_tokens": 512,
+            "detailed_analysis": llm_analysis,
+            "extracted_insights": [
+                "GPU利用率优秀（85.2%）",
+                "收敛曲线健康",
+                "建议优化学习率调度",
+                "建议启用混合精度训练"
+            ]
+        }
+
+        with open('/results/analysis/llm_analysis.json', 'w') as f:
+            json.dump(llm_result, f, indent=2, ensure_ascii=False)
+
+        print("✅ LLM分析完成")
+        print()
+        print("分析摘要:")
+        for insight in llm_result['extracted_insights']:
+            print(f"  - {insight}")
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: create-analysis-report
+    container:
+      image: python:3.11-slim
+      command: [python3]
+      args:
+      - -c
+      - |
+        import json
+        import os
+        from datetime import datetime
+
+        print("📊 生成综合分析报告...")
+        print()
+
+        # 读取规则分析结果
+        with open('/results/analysis/rule_based_analysis.json', 'r') as f:
+            rule_analysis = json.load(f)
+
+        # 读取LLM分析结果（如果存在）
+        llm_analysis = None
+        llm_path = '/results/analysis/llm_analysis.json'
+        if os.path.exists(llm_path):
+            with open(llm_path, 'r') as f:
+                llm_analysis = json.load(f)
+
+        # 合并分析结果
+        final_report = {
+            "workflow_id": "{{workflow.parameters.target-workflow-id}}",
+            "analysis_type": "{{workflow.parameters.analysis-type}}",
+            "generated_at": datetime.utcnow().isoformat() + "Z",
+            "performance_score": rule_analysis['performance_score'],
+            "performance_level": rule_analysis['performance_level'],
+            "rule_based_analysis": {
+                "issues": rule_analysis.get('issues', []),
+                "issue_count": len(rule_analysis.get('issues', [])),
+                "recommendations": rule_analysis.get('recommendations', [])
+            }
+        }
+
+        if llm_analysis:
+            final_report["llm_deep_analysis"] = {
+                "model": llm_analysis['llm_model'],
+                "detailed_analysis": llm_analysis['detailed_analysis'],
+                "insights": llm_analysis['extracted_insights']
+            }
+
+        # 保存最终报告
+        with open('/results/final_analysis_report.json', 'w') as f:
+            json.dump(final_report, f, indent=2, ensure_ascii=False)
+
+        # 生成Markdown报告
+        markdown_report = f"""# 工作流分析报告
+
+**工作流ID**: {final_report['workflow_id']}
+**分析类型**: {final_report['analysis_type']}
+**生成时间**: {final_report['generated_at']}
+
+---
+
+## 性能评估
+
+- **综合评分**: {final_report['performance_score']}/100
+- **性能等级**: {final_report['performance_level']}
+
+---
+
+## 发现的问题
+
+"""
+
+        if final_report['rule_based_analysis']['issue_count'] > 0:
+            for i, issue in enumerate(final_report['rule_based_analysis']['issues'], 1):
+                markdown_report += f"\n### {i}. {issue.get('description', 'N/A')}\n\n"
+                markdown_report += f"- **严重程度**: {issue.get('severity', 'N/A')}\n"
+                markdown_report += f"- **分类**: {issue.get('category', 'N/A')}\n"
+        else:
+            markdown_report += "\n✅ 未发现明显问题\n"
+
+        markdown_report += "\n---\n\n## 优化建议\n\n"
+
+        for i, rec in enumerate(final_report['rule_based_analysis']['recommendations'], 1):
+            markdown_report += f"\n### {i}. {rec.get('title', 'N/A')}\n\n"
+            markdown_report += f"- **优先级**: {rec.get('priority', 'N/A')}\n"
+            markdown_report += f"- **说明**: {rec.get('description', 'N/A')}\n"
+
+        if llm_analysis:
+            markdown_report += "\n---\n\n## AI深度分析\n\n"
+            markdown_report += llm_analysis['detailed_analysis']
+
+        markdown_report += "\n---\n\n**报告生成**: CogniNexus AI Analysis System\n"
+
+        with open('/results/analysis_report.md', 'w') as f:
+            f.write(markdown_report)
+
+        print("="*60)
+        print("🎉 综合分析报告生成完成！")
+        print("="*60)
+        print()
+        print(f"性能评分: {final_report['performance_score']}/100 ({final_report['performance_level']})")
+        print(f"发现问题: {final_report['rule_based_analysis']['issue_count']}个")
+        print(f"优化建议: {len(final_report['rule_based_analysis']['recommendations'])}条")
+        print()
+        print("报告文件:")
+        print("  - /results/final_analysis_report.json (JSON格式)")
+        print("  - /results/analysis_report.md (Markdown格式)")
+        print()
+        print("✅ AI分析闭环完成！")
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: analysis-report-json
+        path: /results/final_analysis_report.json
+      - name: analysis-report-md
+        path: /results/analysis_report.md
+      - name: all-analysis-results
+        path: /results
+        archive:
+          none: {}
+
+  volumes:
+  - name: results
+    emptyDir: {}

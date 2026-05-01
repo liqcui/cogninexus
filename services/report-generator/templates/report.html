@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CogniNexus 性能分析报告</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            color: #2c3e50;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: white;
+            padding: 60px 40px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 48px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .header .subtitle {
+            font-size: 18px;
+            color: #7f8c8d;
+            font-weight: 300;
+        }
+
+        .score-card {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            text-align: center;
+        }
+
+        .score-display {
+            font-size: 96px;
+            font-weight: 700;
+            color: {{ performance_color }};
+            line-height: 1;
+            margin: 20px 0;
+        }
+
+        .score-label {
+            font-size: 24px;
+            color: #7f8c8d;
+            margin-top: 10px;
+        }
+
+        .performance-level {
+            display: inline-block;
+            padding: 10px 30px;
+            border-radius: 25px;
+            background: {{ performance_color }};
+            color: white;
+            font-size: 20px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-top: 20px;
+        }
+
+        .card {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        }
+
+        .card h2 {
+            font-size: 28px;
+            margin-bottom: 25px;
+            color: #2c3e50;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .metric-item {
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #3498db;
+        }
+
+        .metric-label {
+            font-size: 14px;
+            color: #7f8c8d;
+            margin-bottom: 8px;
+        }
+
+        .metric-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: #2c3e50;
+        }
+
+        .metric-unit {
+            font-size: 16px;
+            color: #95a5a6;
+            margin-left: 5px;
+        }
+
+        .issue {
+            padding: 20px;
+            margin: 15px 0;
+            border-radius: 10px;
+            border-left: 5px solid;
+        }
+
+        .issue.critical {
+            border-color: {{ severity_colors.critical }};
+            background: #fadbd8;
+        }
+
+        .issue.warning {
+            border-color: {{ severity_colors.warning }};
+            background: #fef5e7;
+        }
+
+        .issue.info {
+            border-color: {{ severity_colors.info }};
+            background: #ebf5fb;
+        }
+
+        .issue-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .issue-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+
+        .issue-badge {
+            padding: 5px 15px;
+            border-radius: 15px;
+            color: white;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .issue-content p {
+            margin: 8px 0;
+            line-height: 1.6;
+        }
+
+        .issue-content strong {
+            color: #2c3e50;
+        }
+
+        .recommendation {
+            padding: 20px;
+            margin: 15px 0;
+            background: #ebf5fb;
+            border-radius: 10px;
+            border-left: 5px solid #3498db;
+        }
+
+        .recommendation.high {
+            border-color: {{ priority_colors.high }};
+            background: #fadbd8;
+        }
+
+        .recommendation.medium {
+            border-color: {{ priority_colors.medium }};
+            background: #fef5e7;
+        }
+
+        .recommendation.low {
+            border-color: {{ priority_colors.low }};
+            background: #ebf5fb;
+        }
+
+        .rec-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .rec-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+
+        .rec-badge {
+            padding: 5px 15px;
+            border-radius: 15px;
+            color: white;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .code-block {
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            overflow-x: auto;
+        }
+
+        .ai-analysis {
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            line-height: 1.8;
+        }
+
+        .ai-analysis h3 {
+            color: #2c3e50;
+            margin-top: 20px;
+            margin-bottom: 10px;
+        }
+
+        .chart-container {
+            height: 400px;
+            margin: 20px 0;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 30px;
+            color: white;
+            font-size: 14px;
+        }
+
+        .footer a {
+            color: white;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+
+            .card {
+                box-shadow: none;
+                page-break-inside: avoid;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 32px;
+            }
+
+            .score-display {
+                font-size: 72px;
+            }
+
+            .metrics-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>性能分析报告</h1>
+            <div class="subtitle">CogniNexus Benchmark Analysis Report</div>
+        </div>
+
+        <!-- Score Card -->
+        <div class="score-card">
+            <div class="score-display">{{ report.performance_score|format_number(1) }}</div>
+            <div class="score-label">综合评分 / 100</div>
+            <div class="performance-level">{{ report.performance_level }}</div>
+        </div>
+
+        <!-- Summary -->
+        <div class="card">
+            <h2>📋 测试概览</h2>
+            <div class="metrics-grid">
+                <div class="metric-item">
+                    <div class="metric-label">测试ID</div>
+                    <div class="metric-value" style="font-size:16px;">{{ report.test_id }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">测试类型</div>
+                    <div class="metric-value" style="font-size:16px;">{{ report.test_type }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">分析时间</div>
+                    <div class="metric-value" style="font-size:16px;">{{ report.analyzed_at|format_datetime }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">发现问题</div>
+                    <div class="metric-value">{{ report.issue_count }}<span class="metric-unit">个</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Performance Metrics -->
+        <div class="card">
+            <h2>📊 性能指标</h2>
+            <div class="metrics-grid">
+                {% if report.test_type == 'cpu_benchmark' %}
+                <div class="metric-item">
+                    <div class="metric-label">LINPACK性能</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.linpack_gflops|format_number }}
+                        <span class="metric-unit">GFLOPS</span>
+                    </div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">CoreMark得分</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.coremark_score|format_number(0) }}
+                    </div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">STREAM带宽</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.stream_bandwidth_gbps|format_number }}
+                        <span class="metric-unit">GB/s</span>
+                    </div>
+                </div>
+                {% elif report.test_type == 'gpu_benchmark' %}
+                <div class="metric-item">
+                    <div class="metric-label">FP32 GEMM</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.fp32_tflops|format_number }}
+                        <span class="metric-unit">TFLOPS</span>
+                    </div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">FP16 GEMM</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.fp16_tflops|format_number }}
+                        <span class="metric-unit">TFLOPS</span>
+                    </div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">显存带宽</div>
+                    <div class="metric-value">
+                        {{ report.original_metrics.memory_bandwidth_gbps|format_number }}
+                        <span class="metric-unit">GB/s</span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Performance Radar Chart -->
+            {% if chart_data.performance_radar %}
+            <div class="chart-container" id="performanceRadar"></div>
+            {% endif %}
+        </div>
+
+        <!-- Issues -->
+        {% if has_issues %}
+        <div class="card">
+            <h2>🔍 发现的问题 ({{ report.issue_count }}个)</h2>
+            {% for issue in report.issues %}
+            <div class="issue {{ issue.severity }}">
+                <div class="issue-header">
+                    <div class="issue-title">{{ loop.index }}. {{ issue.description }}</div>
+                    <div class="issue-badge" style="background: {{ severity_colors[issue.severity] }};">
+                        {{ issue.severity|upper }}
+                    </div>
+                </div>
+                <div class="issue-content">
+                    <p><strong>分类:</strong> {{ issue.category }}</p>
+                    {% if issue.evidence %}
+                    <p><strong>证据:</strong> {{ issue.evidence }}</p>
+                    {% endif %}
+                    <p><strong>影响:</strong> {{ issue.impact }}</p>
+                </div>
+            </div>
+            {% endfor %}
+
+            <!-- Issue Distribution Chart -->
+            <div class="chart-container" id="issueDistribution"></div>
+        </div>
+        {% else %}
+        <div class="card">
+            <h2>🔍 发现的问题</h2>
+            <p style="color:#27ae60; font-size:20px; text-align:center; padding:40px;">
+                ✅ 未发现明显问题
+            </p>
+        </div>
+        {% endif %}
+
+        <!-- Recommendations -->
+        {% if has_recommendations %}
+        <div class="card">
+            <h2>💡 优化建议 ({{ report.recommendations|length }}条)</h2>
+            {% for rec in report.recommendations %}
+            <div class="recommendation {{ rec.priority }}">
+                <div class="rec-header">
+                    <div class="rec-title">{{ loop.index }}. {{ rec.title }}</div>
+                    <div class="rec-badge" style="background: {{ priority_colors[rec.priority] }};">
+                        {{ rec.priority|upper }}
+                    </div>
+                </div>
+                <p>{{ rec.description }}</p>
+                {% if rec.expected %}
+                <p><strong>预期效果:</strong> {{ rec.expected }}</p>
+                {% endif %}
+                {% if rec.code_example %}
+                <div class="code-block">{{ rec.code_example }}</div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- AI Analysis -->
+        {% if report.llm_deep_analysis %}
+        <div class="card">
+            <h2>🤖 AI深度分析</h2>
+            <div class="ai-analysis">
+                {{ report.llm_deep_analysis|markdown|safe }}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Footer -->
+        <div class="footer">
+            <p>Powered by <a href="https://cogninexus.io">CogniNexus</a> AI Analysis System</p>
+            <p>Generated at {{ generated_at }}</p>
+        </div>
+    </div>
+
+    <script>
+        // Performance Radar Chart
+        {% if chart_data.performance_radar %}
+        var radarChart = echarts.init(document.getElementById('performanceRadar'));
+        var radarOption = {
+            title: {
+                text: '性能比例雷达图',
+                left: 'center'
+            },
+            tooltip: {},
+            radar: {
+                indicator: [
+                    {% for label in chart_data.performance_radar.labels %}
+                    { name: '{{ label }}', max: 150 }{% if not loop.last %},{% endif %}
+                    {% endfor %}
+                ]
+            },
+            series: [{
+                type: 'radar',
+                data: [
+                    {
+                        value: {{ chart_data.performance_radar.values }},
+                        name: '性能比例 (%)'
+                    }
+                ]
+            }]
+        };
+        radarChart.setOption(radarOption);
+        {% endif %}
+
+        // Issue Distribution Pie Chart
+        {% if has_issues and chart_data.issue_distribution %}
+        var pieChart = echarts.init(document.getElementById('issueDistribution'));
+        var pieOption = {
+            title: {
+                text: '问题分布',
+                left: 'center'
+            },
+            tooltip: {
+                trigger: 'item'
+            },
+            legend: {
+                orient: 'vertical',
+                left: 'left'
+            },
+            series: [
+                {
+                    type: 'pie',
+                    radius: '50%',
+                    data: [
+                        { value: {{ chart_data.issue_distribution.critical }}, name: 'Critical', itemStyle: { color: '{{ severity_colors.critical }}' } },
+                        { value: {{ chart_data.issue_distribution.warning }}, name: 'Warning', itemStyle: { color: '{{ severity_colors.warning }}' } },
+                        { value: {{ chart_data.issue_distribution.info }}, name: 'Info', itemStyle: { color: '{{ severity_colors.info }}' } }
+                    ],
+                    emphasis: {
+                        itemStyle: {
+                            shadowBlur: 10,
+                            shadowOffsetX: 0,
+                            shadowColor: 'rgba(0, 0, 0, 0.5)'
+                        }
+                    }
+                }
+            ]
+        };
+        pieChart.setOption(pieOption);
+        {% endif %}
+
+        // Responsive charts
+        window.addEventListener('resize', function() {
+            {% if chart_data.performance_radar %}
+            radarChart.resize();
+            {% endif %}
+            {% if has_issues and chart_data.issue_distribution %}
+            pieChart.resize();
+            {% endif %}
+        });
+    </script>
+</body>
+</html>

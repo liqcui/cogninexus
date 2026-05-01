@@ -1,0 +1,69 @@
+# CogniNexus Configuration File
+
+server:
+  http_port: "8080"
+  grpc_port: "9090"
+  mode: "release"  # debug, release
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "gpukubeai"
+  password: "changeme"
+  dbname: "gpukubeai"
+  sslmode: "disable"
+  max_open_conns: 100
+  max_idle_conns: 10
+  conn_max_lifetime: 3600  # seconds
+
+redis:
+  addresses:
+    - "localhost:6379"
+  password: ""
+  db: 0
+  pool_size: 10
+  max_retries: 3
+
+consul:
+  address: "localhost:8500"
+  datacenter: "dc1"
+  token: ""
+
+messaging:
+  type: "nats"  # nats, kafka
+  nats:
+    url: "nats://localhost:4222"
+    cluster_id: "gpukubeai-cluster"
+    client_id: "gpukubeai"
+    max_reconnect: 10
+  kafka:
+    brokers:
+      - "localhost:9092"
+    group_id: "gpukubeai"
+
+kubernetes:
+  in_cluster: false
+  kubeconfig: ""  # Leave empty to use default ~/.kube/config
+  namespace: "default"
+
+monitoring:
+  enabled: true
+  prometheus_address: "http://localhost:9090"
+  metrics_port: "9091"
+  tracing_enabled: false
+  jaeger_endpoint: "http://localhost:14268/api/traces"
+
+auth:
+  jwt_secret: ""  # Set via GPUKUBEAI_AUTH_JWT_SECRET env var
+  jwt_expiration: 15  # minutes
+  refresh_expiration: 7  # days
+  password_bcrypt_cost: 12
+
+logger:
+  level: "info"  # debug, info, warn, error
+  format: "json"  # json, text
+  output: "stdout"  # stdout, file
+  file_path: "/var/log/gpukubeai/app.log"
+  max_size: 100  # megabytes
+  max_backups: 3
+  max_age: 7  # days

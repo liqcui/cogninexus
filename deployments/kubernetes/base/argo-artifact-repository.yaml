@@ -1,0 +1,84 @@
+---
+# Argo Workflows Artifact Repository Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: artifact-repositories
+  namespace: cogninexus
+  labels:
+    workflows.argoproj.io/configmap-type: artifact-repository
+data:
+  # Default artifact repository - MinIO
+  default-v1: |
+    archiveLogs: true
+    s3:
+      bucket: cogninexus-artifacts
+      endpoint: minio.cogninexus.svc.cluster.local:9000
+      insecure: true
+      accessKeySecret:
+        name: minio-credentials
+        key: accesskey
+      secretKeySecret:
+        name: minio-credentials
+        key: secretkey
+
+---
+# Argo Workflows ConfigMap (for workflow-controller)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workflow-controller-configmap
+  namespace: cogninexus
+data:
+  # Artifact repository ref
+  artifactRepository: |
+    archiveLogs: true
+    s3:
+      bucket: cogninexus-artifacts
+      endpoint: minio.cogninexus.svc.cluster.local:9000
+      insecure: true
+      accessKeySecret:
+        name: minio-credentials
+        key: accesskey
+      secretKeySecret:
+        name: minio-credentials
+        key: secretkey
+
+  # Archive location for workflow logs
+  archiveLocation: |
+    archiveLogs: true
+    s3:
+      bucket: cogninexus-artifacts
+      endpoint: minio.cogninexus.svc.cluster.local:9000
+      insecure: true
+      keyFormat: "workflows/{{workflow.name}}/{{workflow.creationTimestamp}}"
+      accessKeySecret:
+        name: minio-credentials
+        key: accesskey
+      secretKeySecret:
+        name: minio-credentials
+        key: secretkey
+
+  # Workflow defaults
+  workflowDefaults: |
+    metadata:
+      annotations:
+        workflows.argoproj.io/archive-logs: "true"
+    spec:
+      # Set artifact GC strategy
+      artifactGC:
+        strategy: OnWorkflowDeletion
+
+  # Namespace install mode
+  namespace: cogninexus
+
+  # Executor configuration
+  executor: |
+    imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi

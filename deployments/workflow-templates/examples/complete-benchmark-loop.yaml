@@ -1,0 +1,571 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: complete-benchmark-loop
+  namespace: cogninexus
+  labels:
+    category: examples
+    type: complete-loop
+    version: "1.0"
+  annotations:
+    description: "完整的测试闭环：测试执行→结果收集→AI分析→报告生成（PDF+HTML）"
+    author: "CogniNexus Team"
+spec:
+  arguments:
+    parameters:
+    - name: test-type
+      value: "gpu"
+      description: "测试类型: cpu, gpu, ai-training, inference, hpc"
+    - name: enable-ai-analysis
+      value: "true"
+      description: "是否启用AI分析"
+    - name: enable-report-generation
+      value: "true"
+      description: "是否生成报告（PDF+HTML）"
+    - name: llm-model
+      value: "claude-3-5-sonnet-20241022"
+      description: "AI分析使用的LLM模型"
+    - name: gpu-count
+      value: "1"
+      description: "GPU数量（用于GPU测试）"
+    - name: report-format
+      value: "both"
+      description: "报告格式: pdf, html, both"
+
+  templates:
+  - name: main
+    steps:
+    # ==================== Phase 1: 测试执行 ====================
+    - - name: run-test
+        template: test-executor
+
+    # ==================== Phase 2: 结果收集 ====================
+    - - name: collect-results
+        template: result-collector
+        arguments:
+          artifacts:
+          - name: test-output
+            from: "{{steps.run-test.outputs.artifacts.test-results}}"
+
+    # ==================== Phase 3: AI分析 ====================
+    - - name: ai-analysis
+        template: ai-analyzer
+        when: "{{workflow.parameters.enable-ai-analysis}} == true"
+        arguments:
+          artifacts:
+          - name: collected-results
+            from: "{{steps.collect-results.outputs.artifacts.collected-data}}"
+
+    # ==================== Phase 4: 报告生成 ====================
+    - - name: generate-reports
+        template: report-generator
+        when: "{{workflow.parameters.enable-report-generation}} == true"
+        arguments:
+          artifacts:
+          - name: analysis-results
+            from: "{{steps.ai-analysis.outputs.artifacts.analysis-report}}"
+
+    # ==================== Phase 5: 报告汇总 ====================
+    - - name: finalize
+        template: report-finalizer
+
+  # ========================================================================
+  # Template: 测试执行器
+  # ========================================================================
+  - name: test-executor
+    container:
+      image: "{{= workflow.parameters['test-type'] == 'cpu' ? 'cogninexus/cpu-benchmark:latest' : workflow.parameters['test-type'] == 'gpu' ? 'cogninexus/gpu-benchmark:latest' : 'cogninexus/ai-training-benchmark:latest' }}"
+      command: [python3, benchmark.py]
+      args:
+      - --output=/results/benchmark_result.json
+      - "{{= workflow.parameters['test-type'] == 'cpu' ? '--duration=60' : '--quick' }}"
+      resources:
+        limits:
+          nvidia.com/gpu: "{{= workflow.parameters['test-type'] == 'gpu' || workflow.parameters['test-type'] == 'ai-training' ? workflow.parameters['gpu-count'] : '0' }}"
+          memory: "16Gi"
+        requests:
+          memory: "8Gi"
+          cpu: "4"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: test-results
+        path: /results/benchmark_result.json
+
+  # ========================================================================
+  # Template: 结果收集器
+  # ========================================================================
+  - name: result-collector
+    inputs:
+      artifacts:
+      - name: test-output
+        path: /input/benchmark_result.json
+    container:
+      image: python:3.11-slim
+      command: [python3]
+      args:
+      - -c
+      - |
+        import json
+        import os
+        from datetime import datetime
+
+        print("📦 收集和标准化测试结果...")
+
+        # 读取原始测试结果
+        with open('/input/benchmark_result.json', 'r') as f:
+            raw_results = json.load(f)
+
+        # 标准化结果格式
+        collected_data = {
+            "collection_id": f"collection-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+            "collected_at": datetime.utcnow().isoformat() + "Z",
+            "test_type": raw_results.get("test_type", "unknown"),
+            "original_test_id": raw_results.get("test_id"),
+            "test_status": raw_results.get("status"),
+            "test_metrics": raw_results.get("metrics", {}),
+            "test_details": raw_results.get("details", {}),
+            "system_info": raw_results.get("system_info", {}),
+            "raw_results": raw_results
+        }
+
+        # 保存标准化结果
+        os.makedirs('/output', exist_ok=True)
+        with open('/output/collected_results.json', 'w') as f:
+            json.dump(collected_data, f, indent=2)
+
+        print("✅ 结果收集完成")
+        print(f"  测试类型: {collected_data['test_type']}")
+        print(f"  测试状态: {collected_data['test_status']}")
+        print(f"  综合评分: {collected_data['test_metrics'].get('overall_score', 'N/A')}")
+
+      volumeMounts:
+      - name: results
+        mountPath: /output
+    outputs:
+      artifacts:
+      - name: collected-data
+        path: /output/collected_results.json
+
+  # ========================================================================
+  # Template: AI分析器
+  # ========================================================================
+  - name: ai-analyzer
+    inputs:
+      artifacts:
+      - name: collected-results
+        path: /input/collected_results.json
+    container:
+      image: python:3.11-slim
+      command: [python3]
+      args:
+      - -c
+      - |
+        import json
+        import os
+        from datetime import datetime
+
+        print("🤖 AI智能分析...")
+
+        # 读取收集的结果
+        with open('/input/collected_results.json', 'r') as f:
+            results = json.load(f)
+
+        test_type = results['test_type']
+        metrics = results['test_metrics']
+        overall_score = metrics.get('overall_score', 0)
+
+        # 基于规则的分析
+        issues = []
+        recommendations = []
+
+        if test_type == 'cpu_benchmark':
+            # CPU分析
+            linpack_ratio = metrics.get('performance_ratios', {}).get('linpack', 0)
+            if linpack_ratio < 0.8:
+                issues.append({
+                    "severity": "warning",
+                    "category": "cpu_performance",
+                    "description": f"LINPACK性能低于基准 ({linpack_ratio:.2f}x)",
+                    "impact": "CPU浮点运算性能较低"
+                })
+                recommendations.append({
+                    "priority": "high",
+                    "category": "hardware",
+                    "title": "优化CPU配置",
+                    "description": "考虑升级到更高性能的CPU或启用CPU加速特性"
+                })
+
+            stream_ratio = metrics.get('performance_ratios', {}).get('stream', 0)
+            if stream_ratio < 0.7:
+                issues.append({
+                    "severity": "warning",
+                    "category": "memory_bandwidth",
+                    "description": f"内存带宽低于基准 ({stream_ratio:.2f}x)",
+                    "impact": "数据密集型应用可能受限于内存带宽"
+                })
+                recommendations.append({
+                    "priority": "medium",
+                    "category": "hardware",
+                    "title": "优化内存配置",
+                    "description": "考虑使用更高频率的内存或增加内存通道数"
+                })
+
+        elif test_type == 'gpu_benchmark':
+            # GPU分析
+            fp32_ratio = metrics.get('performance_ratios', {}).get('fp32', 0)
+            fp16_ratio = metrics.get('performance_ratios', {}).get('fp16', 0)
+
+            if fp32_ratio < 0.7:
+                issues.append({
+                    "severity": "warning",
+                    "category": "gpu_performance",
+                    "description": f"GPU FP32性能低于基准 ({fp32_ratio:.2f}x)",
+                    "impact": "单精度训练性能可能不理想"
+                })
+
+            if fp16_ratio < 0.7:
+                issues.append({
+                    "severity": "warning",
+                    "category": "gpu_performance",
+                    "description": f"GPU FP16性能低于基准 ({fp16_ratio:.2f}x)",
+                    "impact": "混合精度训练性能可能受限"
+                })
+            else:
+                recommendations.append({
+                    "priority": "high",
+                    "category": "optimization",
+                    "title": "启用混合精度训练",
+                    "description": "FP16性能良好，建议使用AMP (Automatic Mixed Precision) 加速训练",
+                    "code_example": "from torch.cuda.amp import autocast, GradScaler\nscaler = GradScaler()\nwith autocast():\n    output = model(input)"
+                })
+
+            memory_ratio = metrics.get('performance_ratios', {}).get('memory', 0)
+            if memory_ratio < 0.6:
+                issues.append({
+                    "severity": "critical",
+                    "category": "memory_bandwidth",
+                    "description": f"GPU显存带宽严重低于基准 ({memory_ratio:.2f}x)",
+                    "impact": "可能存在硬件故障或配置问题"
+                })
+                recommendations.append({
+                    "priority": "high",
+                    "category": "hardware",
+                    "title": "检查GPU硬件",
+                    "description": "显存带宽异常低，建议检查GPU温度、供电、PCIe连接"
+                })
+
+        # 模拟LLM深度分析（实际应调用LLM API）
+        llm_analysis = f"""
+# {test_type.upper()} 性能分析报告
+
+## 综合评估
+
+当前系统综合评分为 **{overall_score:.1f}/100**，属于 **{metrics.get('performance_level', 'unknown')}** 水平。
+
+## 性能亮点
+
+"""
+
+        if test_type == 'cpu_benchmark':
+            llm_analysis += f"""
+- LINPACK浮点性能: {metrics.get('linpack_gflops', 0):.2f} GFLOPS
+- CoreMark整数性能: {metrics.get('coremark_score', 0):.0f}
+- STREAM内存带宽: {metrics.get('stream_bandwidth_gbps', 0):.2f} GB/s
+"""
+        elif test_type == 'gpu_benchmark':
+            llm_analysis += f"""
+- FP32 GEMM性能: {metrics.get('fp32_tflops', 0):.2f} TFLOPS
+- FP16 GEMM性能: {metrics.get('fp16_tflops', 0):.2f} TFLOPS
+- 显存带宽: {metrics.get('memory_bandwidth_gbps', 0):.2f} GB/s
+"""
+
+        llm_analysis += f"""
+
+## 发现的问题
+
+共发现 {len(issues)} 个问题，详见下方分析。
+
+## 优化建议
+
+基于测试结果，提供 {len(recommendations)} 条优化建议。
+
+## 建议优先级
+
+1. **立即处理**: 性能低于基准60%的项
+2. **短期优化**: 性能在60%-80%之间的项
+3. **长期规划**: 性能在80%-100%之间但仍有优化空间的项
+
+---
+
+*本报告由CogniNexus AI Analysis System自动生成*
+"""
+
+        # 生成分析报告
+        analysis_report = {
+            "analysis_id": f"analysis-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+            "analyzed_at": datetime.utcnow().isoformat() + "Z",
+            "test_id": results['original_test_id'],
+            "test_type": test_type,
+            "performance_score": overall_score,
+            "performance_level": metrics.get('performance_level', 'unknown'),
+            "issues": issues,
+            "issue_count": len(issues),
+            "recommendations": recommendations,
+            "llm_deep_analysis": llm_analysis,
+            "original_metrics": metrics
+        }
+
+        # 保存分析报告
+        os.makedirs('/output', exist_ok=True)
+        with open('/output/analysis_report.json', 'w') as f:
+            json.dump(analysis_report, f, indent=2)
+
+        print("✅ AI分析完成")
+        print(f"  发现问题: {len(issues)}个")
+        print(f"  优化建议: {len(recommendations)}条")
+        print(f"  综合评分: {overall_score:.1f}/100")
+
+      volumeMounts:
+      - name: results
+        mountPath: /output
+    outputs:
+      artifacts:
+      - name: analysis-report
+        path: /output/analysis_report.json
+
+  # ========================================================================
+  # Template: 报告生成器（使用专业的report-generator服务）
+  # ========================================================================
+  - name: report-generator
+    inputs:
+      artifacts:
+      - name: analysis-results
+        path: /data/analysis_result.json
+    container:
+      image: cogninexus/report-generator:v1.0
+      command: [python, -m, app.main]
+      args:
+      - "--input"
+      - "/data/analysis_result.json"
+      - "--output-dir"
+      - "/output"
+      - "--format"
+      - "{{workflow.parameters.report-format}}"
+      volumeMounts:
+      - name: results
+        mountPath: /output
+    outputs:
+      artifacts:
+      - name: pdf-report
+        path: /output/report.pdf
+        optional: true
+      - name: html-report
+        path: /output/report.html
+        optional: true
+        .header {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }}
+        .score {{
+            font-size: 72px;
+            font-weight: bold;
+            text-align: center;
+            margin: 20px 0;
+        }}
+        .level {{
+            font-size: 24px;
+            text-align: center;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }}
+        .card {{
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }}
+        .metric {{
+            display: inline-block;
+            margin: 10px 20px;
+        }}
+        .metric-label {{
+            font-size: 14px;
+            color: #666;
+        }}
+        .metric-value {{
+            font-size: 32px;
+            font-weight: bold;
+            color: #333;
+        }}
+        .issue {{
+            padding: 15px;
+            margin: 10px 0;
+            border-left: 4px solid #f39c12;
+            background: #fef5e7;
+        }}
+        .issue.warning {{
+            border-color: #f39c12;
+        }}
+        .issue.critical {{
+            border-color: #e74c3c;
+            background: #fadbd8;
+        }}
+        .recommendation {{
+            padding: 15px;
+            margin: 10px 0;
+            border-left: 4px solid #3498db;
+            background: #ebf5fb;
+        }}
+        .code {{
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            overflow-x: auto;
+        }}
+        .footer {{
+            text-align: center;
+            margin-top: 40px;
+            color: #999;
+        }}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1 style="margin:0; text-align:center;">性能测试报告</h1>
+        <p style="text-align:center; opacity:0.9;">CogniNexus Benchmark Report</p>
+    </div>
+
+    <div class="card">
+        <div class="score">{report['performance_score']:.1f}/100</div>
+        <div class="level">{report['performance_level']}</div>
+    </div>
+
+    <div class="card">
+        <h2>📋 测试概览</h2>
+        <div class="metric">
+            <div class="metric-label">测试ID</div>
+            <div class="metric-value" style="font-size:16px;">{report['test_id']}</div>
+        </div>
+        <div class="metric">
+            <div class="metric-label">测试类型</div>
+            <div class="metric-value" style="font-size:16px;">{report['test_type']}</div>
+        </div>
+        <div class="metric">
+            <div class="metric-label">分析时间</div>
+            <div class="metric-value" style="font-size:16px;">{report['analyzed_at']}</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>🔍 发现的问题 ({report['issue_count']}个)</h2>
+"""
+
+        if report['issue_count'] == 0:
+            html_content += """
+        <p style="color:#27ae60; font-size:18px;">✅ 未发现明显问题</p>
+"""
+        else:
+            for i, issue in enumerate(report['issues'], 1):
+                severity_class = issue.get('severity', 'warning')
+                html_content += f"""
+        <div class="issue {severity_class}">
+            <h3>{i}. {issue.get('description', 'N/A')}</h3>
+            <p><strong>严重程度:</strong> {issue.get('severity', 'N/A')}</p>
+            <p><strong>分类:</strong> {issue.get('category', 'N/A')}</p>
+            <p><strong>影响:</strong> {issue.get('impact', 'N/A')}</p>
+        </div>
+"""
+
+        html_content += """
+    </div>
+
+    <div class="card">
+        <h2>💡 优化建议</h2>
+"""
+
+        for i, rec in enumerate(report['recommendations'], 1):
+            code_example = rec.get('code_example', '')
+            html_content += f"""
+        <div class="recommendation">
+            <h3>{i}. {rec.get('title', 'N/A')}</h3>
+            <p><strong>优先级:</strong> {rec.get('priority', 'N/A').upper()}</p>
+            <p>{rec.get('description', 'N/A')}</p>
+"""
+            if code_example:
+                html_content += f"""
+            <div class="code">{code_example}</div>
+"""
+            html_content += """
+        </div>
+"""
+
+        html_content += f"""
+    </div>
+
+    <div class="card">
+        <h2>🤖 AI深度分析</h2>
+        <pre style="white-space: pre-wrap; font-family: Arial; line-height: 1.6;">{report['llm_deep_analysis']}</pre>
+    </div>
+
+    <div class="footer">
+        <p>Powered by CogniNexus AI Analysis System</p>
+        <p>Generated at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
+    </div>
+</body>
+</html>
+"""
+
+        # 保存HTML
+        os.makedirs('/output', exist_ok=True)
+        with open('/output/benchmark_report.html', 'w', encoding='utf-8') as f:
+            f.write(html_content)
+
+        print("✅ HTML报告已生成")
+        print(f"  文件: /output/benchmark_report.html")
+
+      volumeMounts:
+      - name: results
+        mountPath: /output
+    outputs:
+      artifacts:
+      - name: html-report
+        path: /output/benchmark_report.html
+
+  # ========================================================================
+  # Template: 报告汇总
+  # ========================================================================
+  - name: report-finalizer
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args:
+      - |
+        echo "="*60
+        echo "🎉 完整测试闭环执行完成！"
+        echo "="*60
+        echo ""
+        echo "已生成以下报告:"
+        if [ "{{workflow.parameters.enable-report-generation}}" = "true" ]; then
+          if [ "{{workflow.parameters.report-format}}" = "pdf" ] || [ "{{workflow.parameters.report-format}}" = "both" ]; then
+            echo "  ✅ PDF报告"
+          fi
+          if [ "{{workflow.parameters.report-format}}" = "html" ] || [ "{{workflow.parameters.report-format}}" = "both" ]; then
+            echo "  ✅ HTML报告"
+          fi
+        fi
+        echo ""
+        echo "所有artifacts可通过Argo UI或CLI下载"
+        echo "="*60
+
+  volumes:
+  - name: results
+    emptyDir: {}

@@ -1,0 +1,204 @@
+# AI Gateway 配置文件
+# 支持国产大模型和国际主流模型
+
+# 全局配置
+default_model: "deepseek"  # 默认使用DeepSeek
+timeout: 30s
+max_retries: 3
+enable_cache: true
+cache_ttl: 1h
+enable_rate_limit: true
+rate_limit: 100  # 每分钟100次请求
+
+# 国产大模型配置
+deepseek:
+  name: "DeepSeek"
+  provider: "DeepSeek"
+  api_key: "${DEEPSEEK_API_KEY}"  # 从环境变量读取
+  api_base: "https://api.deepseek.com/v1"
+  model: "deepseek-chat"  # DeepSeek-V3
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: true
+  priority: 10  # 最高优先级
+  headers:
+    Content-Type: "application/json"
+  is_local: false
+
+qwen:
+  name: "通义千问"
+  provider: "Alibaba"
+  api_key: "${QWEN_API_KEY}"
+  api_base: "https://dashscope.aliyuncs.com/api/v1"
+  model: "qwen-max"  # Qwen2.5-72B
+  max_tokens: 8000
+  temperature: 0.7
+  enabled: true
+  priority: 9
+  headers:
+    Content-Type: "application/json"
+    X-DashScope-SSE: "enable"
+  is_local: false
+
+baichuan:
+  name: "百川大模型"
+  provider: "Baichuan"
+  api_key: "${BAICHUAN_API_KEY}"
+  api_base: "https://api.baichuan-ai.com/v1"
+  model: "Baichuan3-Turbo"  # Baichuan3-70B
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: true
+  priority: 8
+  headers:
+    Content-Type: "application/json"
+  is_local: false
+
+zhipu_ai:
+  name: "智谱AI"
+  provider: "ZhipuAI"
+  api_key: "${ZHIPU_API_KEY}"
+  api_base: "https://open.bigmodel.cn/api/paas/v4"
+  model: "glm-4-plus"  # GLM-4-Plus
+  max_tokens: 8000
+  temperature: 0.7
+  enabled: true
+  priority: 7
+  headers:
+    Content-Type: "application/json"
+  is_local: false
+
+minimax:
+  name: "MiniMax"
+  provider: "MiniMax"
+  api_key: "${MINIMAX_API_KEY}"
+  api_base: "https://api.minimax.chat/v1"
+  model: "abab6-chat"  # MiniMax-01
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: false  # 待启用
+  priority: 6
+  headers:
+    Content-Type: "application/json"
+  is_local: false
+
+# 国际模型配置
+claude:
+  name: "Claude"
+  provider: "Anthropic"
+  api_key: "${ANTHROPIC_API_KEY}"
+  api_base: "https://api.anthropic.com/v1"
+  model: "claude-3-5-sonnet-20241022"  # Claude 3.5 Sonnet
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: true
+  priority: 5
+  headers:
+    Content-Type: "application/json"
+    anthropic-version: "2023-06-01"
+  is_local: false
+
+openai:
+  name: "GPT-4"
+  provider: "OpenAI"
+  api_key: "${OPENAI_API_KEY}"
+  api_base: "https://api.openai.com/v1"
+  model: "gpt-4-turbo"  # GPT-4 Turbo
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: true
+  priority: 4
+  headers:
+    Content-Type: "application/json"
+  is_local: false
+
+# 本地部署模型
+local_vllm:
+  name: "本地vLLM"
+  provider: "LocalVLLM"
+  api_key: "none"  # 本地不需要API Key
+  api_base: "http://localhost:8000/v1"
+  model: "meta-llama/Llama-3-70b-chat-hf"  # Llama3-70B
+  max_tokens: 4096
+  temperature: 0.7
+  enabled: false  # 配置中
+  priority: 3
+  headers:
+    Content-Type: "application/json"
+  is_local: true
+
+# 费用配置（每1K tokens的价格，单位：元）
+pricing:
+  deepseek:
+    input: 0.001   # 输入token价格
+    output: 0.002  # 输出token价格
+  qwen:
+    input: 0.002
+    output: 0.006
+  baichuan:
+    input: 0.002
+    output: 0.006
+  zhipu_ai:
+    input: 0.005
+    output: 0.015
+  minimax:
+    input: 0.003
+    output: 0.009
+  claude:
+    input: 0.015
+    output: 0.045
+  openai:
+    input: 0.03
+    output: 0.06
+  local_vllm:
+    input: 0.0     # 本地部署无API费用
+    output: 0.0
+
+# 智能路由配置
+routing:
+  # 负载均衡策略
+  strategy: "priority"  # priority, round-robin, least-latency
+
+  # Failover配置
+  failover:
+    enabled: true
+    max_retries: 2
+    retry_delay: 1s
+    fallback_models:
+      - "deepseek"
+      - "qwen"
+      - "baichuan"
+
+  # 健康检查
+  health_check:
+    enabled: true
+    interval: 60s
+    timeout: 5s
+
+# 监控告警配置
+monitoring:
+  enabled: true
+  metrics_port: 9090
+
+  # 告警阈值
+  alerts:
+    high_error_rate:
+      threshold: 0.1  # 10% 错误率
+      window: 5m
+    high_latency:
+      threshold: 5s
+      window: 5m
+    rate_limit_exceeded:
+      enabled: true
+
+# 日志配置
+logging:
+  level: "info"  # debug, info, warn, error
+  format: "json"
+  output: "stdout"
+
+  # 敏感信息脱敏
+  redact:
+    - "api_key"
+    - "password"
+    - "token"

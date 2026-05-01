@@ -1,0 +1,455 @@
+# CogniNexus Helm Chart Values
+# Default values for cogninexus deployment
+
+# Global settings
+global:
+  # Domain for the platform
+  domain: cogninexus.example.com
+  # Image registry
+  imageRegistry: docker.io
+  # Image pull policy
+  imagePullPolicy: IfNotPresent
+  # Image pull secrets
+  imagePullSecrets: []
+  # Storage class for persistent volumes
+  storageClass: standard
+
+# Namespace
+namespace: cogninexus
+
+# PostgreSQL database
+postgresql:
+  enabled: true
+  auth:
+    username: cogninexus
+    password: changeme
+    database: cogninexus
+  primary:
+    persistence:
+      enabled: true
+      size: 50Gi
+    resources:
+      requests:
+        memory: 2Gi
+        cpu: 1000m
+      limits:
+        memory: 4Gi
+        cpu: 2000m
+
+# Redis cache
+redis:
+  enabled: true
+  auth:
+    password: changeme
+  master:
+    persistence:
+      enabled: true
+      size: 10Gi
+    resources:
+      requests:
+        memory: 512Mi
+        cpu: 250m
+      limits:
+        memory: 1Gi
+        cpu: 500m
+
+# Argo Workflows
+argo-workflows:
+  enabled: true
+  server:
+    enabled: true
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 200m
+
+# Auth Service
+authService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/auth-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# GPU Resource Service
+gpuResourceService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/gpu-resource-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8081
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Job Manager Service
+jobManagerService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/job-manager-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8082
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Scheduler Service
+schedulerService:
+  enabled: true
+  replicaCount: 1  # Single instance to avoid conflicts
+  image:
+    repository: cogninexus/scheduler-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8083
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+
+# Workflow Service
+workflowService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/workflow-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8084
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Monitor Service
+monitorService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/monitor-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8085
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Billing Service
+billingService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/billing-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8086
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# AI Gateway Service
+aiGatewayService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/ai-gateway-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8089
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Tenant Service
+tenantService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/tenant-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8090
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Image Service
+imageService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/image-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8087
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Audit Service
+auditService:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/audit-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8088
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Frontend Web Application
+frontend:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/frontend
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 200m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# API Gateway (APISIX)
+apiGateway:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: apache/apisix
+    tag: "3.8.0-debian"
+  service:
+    type: LoadBalancer
+    httpPort: 80
+    httpsPort: 443
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 250m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  admin:
+    port: 9180
+    key: changeme
+  tls:
+    enabled: true
+    secretName: cogninexus-tls
+
+# Ingress
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: cogninexus.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: cogninexus-tls
+      hosts:
+        - cogninexus.example.com
+
+# Monitoring
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    retention: 15d
+    storage: 100Gi
+  grafana:
+    enabled: true
+    adminPassword: changeme
+  alertmanager:
+    enabled: true
+
+# GPU Operator (NVIDIA)
+gpuOperator:
+  enabled: true
+  driver:
+    enabled: true
+  toolkit:
+    enabled: true
+  devicePlugin:
+    enabled: true
+  dcgmExporter:
+    enabled: true
+
+# MinIO (Object Storage)
+minio:
+  enabled: true
+  mode: distributed
+  replicas: 4
+  persistence:
+    enabled: true
+    size: 100Gi
+  resources:
+    requests:
+      memory: 1Gi
+      cpu: 500m
+    limits:
+      memory: 2Gi
+      cpu: 1000m
+  accessKey: admin
+  secretKey: changeme
+
+# Configuration
+config:
+  # JWT Secret
+  jwtSecret: change-this-to-a-random-secret-key
+  # Database URL
+  databaseUrl: postgresql://cogninexus:changeme@postgresql:5432/cogninexus
+  # Redis URL
+  redisUrl: redis://:changeme@redis-master:6379/0
+  # Log level
+  logLevel: info
+  # Environment
+  environment: production
+
+# Security
+security:
+  # Pod Security Policy
+  podSecurityPolicy:
+    enabled: true
+  # Network Policy
+  networkPolicy:
+    enabled: true
+  # RBAC
+  rbac:
+    enabled: true
+
+# Backup
+backup:
+  enabled: true
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  retention: 30  # Keep 30 days of backups
+  storage: 500Gi

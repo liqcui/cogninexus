@@ -1,0 +1,161 @@
+# Staging Environment Values for CogniNexus
+
+# Override global settings
+global:
+  domain: staging.cogninexus.io
+  imagePullPolicy: IfNotPresent
+
+# Namespace
+namespace: cogninexus-staging
+
+# PostgreSQL - use managed database for staging
+postgresql:
+  enabled: false
+
+# Redis - use managed cache for staging
+redis:
+  enabled: false
+
+# Staging replicas (2 for redundancy)
+authService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+gpuResourceService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+jobManagerService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+schedulerService:
+  replicaCount: 1  # Keep single instance
+
+workflowService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+monitorService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+billingService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+aiGatewayService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+tenantService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+imageService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+auditService:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+frontend:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+
+# API Gateway
+apiGateway:
+  replicaCount: 2
+  tls:
+    enabled: true
+    secretName: cogninexus-staging-tls
+
+# Ingress - with TLS
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: staging.cogninexus.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: cogninexus-staging-tls
+      hosts:
+        - staging.cogninexus.io
+
+# Monitoring - enabled
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    retention: 7d
+    storage: 50Gi
+  grafana:
+    enabled: true
+  alertmanager:
+    enabled: true
+
+# GPU Operator
+gpuOperator:
+  enabled: true
+
+# MinIO
+minio:
+  enabled: true
+  mode: distributed
+  replicas: 2
+  persistence:
+    size: 50Gi
+
+# Configuration - use managed services
+config:
+  logLevel: info
+  environment: staging
+  # Override with managed service URLs
+  databaseUrl: postgresql://cogninexus:CHANGEME@staging-db.example.com:5432/cogninexus
+  redisUrl: redis://:CHANGEME@staging-redis.example.com:6379/0
+
+# Backup - enabled
+backup:
+  enabled: true
+  schedule: "0 3 * * *"  # Daily at 3 AM
+  retention: 7
+  storage: 100Gi

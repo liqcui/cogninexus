@@ -1,0 +1,203 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: report-generator-config
+  namespace: cogninexus
+  labels:
+    app: report-generator
+    component: reporting
+data:
+  config.yaml: |
+    output_dir: /output
+    default_format: both
+    templates:
+      default: /app/templates/report.html
+    pdf:
+      pagesize: A4
+      margins:
+        top: 72
+        bottom: 72
+        left: 72
+        right: 72
+    html:
+      theme: default
+      include_charts: true
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: report-output-pvc
+  namespace: cogninexus
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: nfs-client  # 根据实际存储类修改
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: report-generator
+  namespace: cogninexus
+  labels:
+    app: report-generator
+    component: reporting
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+      name: http
+  selector:
+    app: report-generator
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-generator
+  namespace: cogninexus
+  labels:
+    app: report-generator
+    component: reporting
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: report-generator
+  template:
+    metadata:
+      labels:
+        app: report-generator
+        component: reporting
+    spec:
+      containers:
+      - name: report-generator
+        image: cogninexus/report-generator:v1.0
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash"]
+        args:
+          - "-c"
+          - |
+            # 启动简单的HTTP服务接收生成请求
+            python -m http.server 8080
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: OUTPUT_DIR
+          value: "/output"
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: output
+          mountPath: /output
+        - name: templates
+          mountPath: /app/templates
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: config
+        configMap:
+          name: report-generator-config
+      - name: output
+        persistentVolumeClaim:
+          claimName: report-output-pvc
+      - name: templates
+        emptyDir: {}
+
+---
+# CronJob示例: 定期清理旧报告
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: report-cleanup
+  namespace: cogninexus
+spec:
+  schedule: "0 2 * * *"  # 每天凌晨2点
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: cleanup
+            image: busybox:1.35
+            command:
+            - /bin/sh
+            - -c
+            - |
+              # 删除30天前的报告
+              find /output -name "*.pdf" -mtime +30 -delete
+              find /output -name "*.html" -mtime +30 -delete
+              echo "Cleanup completed at $(date)"
+            volumeMounts:
+            - name: output
+              mountPath: /output
+          volumes:
+          - name: output
+            persistentVolumeClaim:
+              claimName: report-output-pvc
+          restartPolicy: OnFailure
+
+---
+# ServiceAccount for report generation jobs
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: report-generator-sa
+  namespace: cogninexus
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: report-generator-role
+  namespace: cogninexus
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: report-generator-rolebinding
+  namespace: cogninexus
+subjects:
+- kind: ServiceAccount
+  name: report-generator-sa
+  namespace: cogninexus
+roleRef:
+  kind: Role
+  name: report-generator-role
+  apiGroup: rbac.authorization.k8s.io

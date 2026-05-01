@@ -1,0 +1,284 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: cogninexus-postgres
+    environment:
+      POSTGRES_USER: cogninexus
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: cogninexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cogninexus"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: cogninexus-redis
+    command: redis-server --requirepass changeme
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Auth Service
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: auth-service
+        SERVICE_PORT: 8080
+    container_name: cogninexus-auth
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      JWT_SECRET: your-secret-key-change-in-production
+      LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # GPU Resource Service
+  gpu-resource-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: gpu-resource-service
+        SERVICE_PORT: 8081
+    container_name: cogninexus-gpu
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8081:8081"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Job Manager Service
+  job-manager-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: job-manager-service
+        SERVICE_PORT: 8082
+    container_name: cogninexus-jobs
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8082:8082"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Scheduler Service
+  scheduler-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: scheduler-service
+        SERVICE_PORT: 8083
+    container_name: cogninexus-scheduler
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8083:8083"
+    depends_on:
+      - postgres
+      - redis
+      - gpu-resource-service
+      - job-manager-service
+    restart: unless-stopped
+
+  # Workflow Service
+  workflow-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: workflow-service
+        SERVICE_PORT: 8084
+    container_name: cogninexus-workflow
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8084:8084"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Monitor Service
+  monitor-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: monitor-service
+        SERVICE_PORT: 8085
+    container_name: cogninexus-monitor
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8085:8085"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Billing Service
+  billing-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: billing-service
+        SERVICE_PORT: 8086
+    container_name: cogninexus-billing
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8086:8086"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Image Service
+  image-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: image-service
+        SERVICE_PORT: 8087
+    container_name: cogninexus-images
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8087:8087"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Audit Service
+  audit-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: audit-service
+        SERVICE_PORT: 8088
+    container_name: cogninexus-audit
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8088:8088"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # AI Gateway Service
+  ai-gateway-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: ai-gateway-service
+        SERVICE_PORT: 8089
+    container_name: cogninexus-ai
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8089:8089"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Tenant Service
+  tenant-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: tenant-service
+        SERVICE_PORT: 8090
+    container_name: cogninexus-tenants
+    environment:
+      DATABASE_URL: postgresql://cogninexus:changeme@postgres:5432/cogninexus
+      REDIS_URL: redis://:changeme@redis:6379/0
+      LOG_LEVEL: info
+    ports:
+      - "8090:8090"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  # Frontend Web Application
+  frontend:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: cogninexus-frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - auth-service
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  default:
+    name: cogninexus-network

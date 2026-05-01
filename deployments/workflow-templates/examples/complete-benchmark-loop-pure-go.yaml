@@ -1,0 +1,400 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: complete-benchmark-loop-pure-go
+  namespace: cogninexus
+  labels:
+    category: examples
+    type: complete-loop
+    version: "3.0"
+    language: go
+  annotations:
+    description: "完整的测试闭环（纯Go版本）：测试→收集→分析→报告，全部使用Go微服务API"
+    author: "CogniNexus Team"
+    changelog: "v3.0 - 纯Go架构，无Python依赖"
+spec:
+  arguments:
+    parameters:
+    - name: test-type
+      value: "gpu"
+      description: "测试类型: cpu, gpu, comprehensive"
+    - name: gpu-count
+      value: "1"
+      description: "GPU数量（GPU测试时）"
+    - name: test-duration
+      value: "300"
+      description: "测试持续时间（秒）"
+    - name: enable-ai-analysis
+      value: "true"
+      description: "是否启用AI分析"
+    - name: enable-llm-analysis
+      value: "true"
+      description: "是否使用LLM深度分析"
+    - name: generate-report
+      value: "true"
+      description: "是否生成PDF/HTML报告"
+    - name: report-format
+      value: "both"
+      description: "报告格式: pdf, html, both"
+
+  volumes:
+  - name: results
+    persistentVolumeClaim:
+      claimName: workflow-results-pvc  # Use shared PVC for result collection
+
+  templates:
+  - name: main
+    steps:
+    # ==================== Phase 1: 执行测试 ====================
+    - - name: run-benchmark
+        template: execute-benchmark-test
+
+    # ==================== Phase 2: 收集结果（Go API）====================
+    - - name: collect-results
+        template: collect-benchmark-results-api
+        arguments:
+          parameters:
+          - name: workflow-id
+            value: "{{workflow.name}}"
+
+    # ==================== Phase 3: AI分析（Go API）====================
+    - - name: analyze-results
+        template: analyze-benchmark-api
+        when: "{{workflow.parameters.enable-ai-analysis}} == 'true'"
+        arguments:
+          artifacts:
+          - name: benchmark-result
+            from: "{{steps.collect-results.outputs.artifacts.result}}"
+
+    # ==================== Phase 4: 生成报告（Go API）====================
+    - - name: generate-reports
+        template: generate-reports-go-api
+        when: "{{workflow.parameters.generate-report}} == 'true'"
+        arguments:
+          artifacts:
+          - name: analysis-result
+            from: "{{steps.analyze-results.outputs.artifacts.analysis}}"
+
+    # ==================== Phase 5: 报告汇总 ====================
+    - - name: finalize
+        template: finalize-workflow
+
+  # ========================================================================
+  # Template: 执行基准测试
+  # ========================================================================
+  - name: execute-benchmark-test
+    container:
+      image: "{{= workflow.parameters['test-type'] == 'cpu' ? 'cogninexus/cpu-benchmark:latest' : 'cogninexus/gpu-benchmark:latest'}}"
+      command: [python3, benchmark.py]
+      args:
+      - "--output=/results/{{workflow.name}}/benchmark_result.json"  # Include workflow name in path
+      - "--duration={{workflow.parameters.test-duration}}"
+      resources:
+        limits:
+          nvidia.com/gpu: "{{= workflow.parameters['test-type'] == 'gpu' ? workflow.parameters['gpu-count'] : '0'}}"
+          memory: "16Gi"
+        requests:
+          memory: "8Gi"
+          cpu: "4"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: test-results
+        path: /results/benchmark_result.json
+
+  # ========================================================================
+  # Template: 收集结果（调用Result Collector Go API）
+  # ========================================================================
+  - name: collect-benchmark-results-api
+    inputs:
+      parameters:
+      - name: workflow-id
+    container:
+      image: curlimages/curl:latest
+      command: [sh, -c]
+      args:
+      - |
+        set -e
+
+        echo "========================================="
+        echo "📦 调用Result Collector API收集基准测试结果"
+        echo "========================================="
+        echo ""
+        echo "工作流ID: {{inputs.parameters.workflow-id}}"
+        echo ""
+
+        # 调用Result Collector API (Go服务)
+        HTTP_CODE=$(curl -w "%{http_code}" -o /results/collected_result.json \
+          -X POST \
+          "http://workflow-service.cogninexus.svc.cluster.local:8080/api/v1/results/benchmark/{{inputs.parameters.workflow-id}}/collect" \
+          -H "Authorization: Bearer ${JWT_TOKEN}" \
+          -H "Content-Type: application/json")
+
+        echo "HTTP状态码: $HTTP_CODE"
+
+        if [ "$HTTP_CODE" != "200" ]; then
+          echo "❌ 结果收集失败"
+          cat /results/collected_result.json
+          exit 1
+        fi
+
+        echo "✅ 结果收集成功 (Go服务)"
+        echo ""
+
+        # 显示摘要
+        SCORE=$(cat /results/collected_result.json | grep -o '"overall_score":[0-9.]*' | grep -o '[0-9.]*' || echo "N/A")
+        TEST_TYPE=$(cat /results/collected_result.json | grep -o '"test_type":"[^"]*"' | cut -d'"' -f4 || echo "N/A")
+
+        echo "测试类型: $TEST_TYPE"
+        echo "综合评分: $SCORE"
+        echo ""
+
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      env:
+      - name: JWT_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: workflow-jwt-token
+            key: token
+            optional: true
+    outputs:
+      artifacts:
+      - name: result
+        path: /results/collected_result.json
+
+  # ========================================================================
+  # Template: AI分析（调用Training Analyzer Go API）
+  # ========================================================================
+  - name: analyze-benchmark-api
+    inputs:
+      artifacts:
+      - name: benchmark-result
+        path: /data/benchmark_result.json
+    container:
+      image: curlimages/curl:latest
+      command: [sh, -c]
+      args:
+      - |
+        set -e
+
+        echo "========================================="
+        echo "🤖 调用Training Analyzer API进行基准测试分析"
+        echo "========================================="
+        echo ""
+
+        # 调用Training Analyzer API (Go服务)
+        HTTP_CODE=$(curl -w "%{http_code}" -o /results/analysis_result.json \
+          -X POST \
+          "http://ai-gateway-service.cogninexus.svc.cluster.local:8081/api/v1/analysis/benchmark" \
+          -H "Authorization: Bearer ${JWT_TOKEN}" \
+          -H "Content-Type: application/json" \
+          -d @/data/benchmark_result.json)
+
+        echo "HTTP状态码: $HTTP_CODE"
+
+        if [ "$HTTP_CODE" != "200" ]; then
+          echo "❌ 分析失败"
+          cat /results/analysis_result.json
+          exit 1
+        fi
+
+        echo "✅ 分析完成 (Go服务)"
+        echo ""
+
+        # 提取关键信息
+        SCORE=$(cat /results/analysis_result.json | grep -o '"performance_score":[0-9.]*' | grep -o '[0-9.]*' || echo "N/A")
+        LEVEL=$(cat /results/analysis_result.json | grep -o '"performance_level":"[^"]*"' | cut -d'"' -f4 || echo "N/A")
+        ISSUES=$(cat /results/analysis_result.json | grep -o '"issue_count":[0-9]*' | grep -o '[0-9]*' || echo "N/A")
+
+        echo "📊 性能评分: $SCORE / 100"
+        echo "📈 性能等级: $LEVEL"
+        echo "⚠️  发现问题: $ISSUES 个"
+        echo ""
+
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      env:
+      - name: JWT_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: workflow-jwt-token
+            key: token
+            optional: true
+    outputs:
+      artifacts:
+      - name: analysis
+        path: /results/analysis_result.json
+
+  # ========================================================================
+  # Template: 生成报告（调用Report Generator Go API）
+  # ========================================================================
+  - name: generate-reports-go-api
+    inputs:
+      artifacts:
+      - name: analysis-result
+        path: /data/analysis_result.json
+    container:
+      image: curlimages/curl:latest
+      command: [sh, -c]
+      args:
+      - |
+        set -e
+
+        echo "========================================="
+        echo "📄 调用Report Generator API生成报告"
+        echo "========================================="
+        echo ""
+        echo "报告格式: {{workflow.parameters.report-format}}"
+        echo ""
+
+        # 准备请求数据
+        cat > /tmp/request.json <<'REQUEST_EOF'
+        {
+          "data": $(cat /data/analysis_result.json),
+          "format": "{{workflow.parameters.report-format}}",
+          "template": "default",
+          "output_dir": "/results"
+        }
+        REQUEST_EOF
+
+        # 调用Report Generator API (Go服务)
+        HTTP_CODE=$(curl -w "%{http_code}" -o /tmp/response.json \
+          -X POST \
+          "http://report-generator-service.cogninexus.svc.cluster.local:8082/api/v1/reports/generate" \
+          -H "Authorization: Bearer ${JWT_TOKEN}" \
+          -H "Content-Type: application/json" \
+          -d @/tmp/request.json)
+
+        echo "HTTP状态码: $HTTP_CODE"
+
+        if [ "$HTTP_CODE" != "200" ]; then
+          echo "❌ 报告生成失败"
+          cat /tmp/response.json
+          exit 1
+        fi
+
+        echo "✅ 报告生成成功 (Go服务)"
+        echo ""
+
+        # 提取报告路径
+        PDF_PATH=$(cat /tmp/response.json | grep -o '"pdf_path":"[^"]*"' | cut -d'"' -f4 || echo "")
+        HTML_PATH=$(cat /tmp/response.json | grep -o '"html_path":"[^"]*"' | cut -d'"' -f4 || echo "")
+
+        if [ -n "$PDF_PATH" ]; then
+          echo "📄 PDF报告: $PDF_PATH"
+        fi
+        if [ -n "$HTML_PATH" ]; then
+          echo "🌐 HTML报告: $HTML_PATH"
+        fi
+        echo ""
+
+        # 复制报告到artifact路径（如果生成成功）
+        if [ -n "$PDF_PATH" ] && [ -f "$PDF_PATH" ]; then
+          cp "$PDF_PATH" /results/report.pdf
+        fi
+        if [ -n "$HTML_PATH" ] && [ -f "$HTML_PATH" ]; then
+          cp "$HTML_PATH" /results/report.html
+        fi
+
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      env:
+      - name: JWT_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: workflow-jwt-token
+            key: token
+            optional: true
+    outputs:
+      artifacts:
+      - name: pdf-report
+        path: /results/report.pdf
+        optional: true
+      - name: html-report
+        path: /results/report.html
+        optional: true
+
+  # ========================================================================
+  # Template: 最终汇总
+  # ========================================================================
+  - name: finalize-workflow
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args:
+      - |
+        echo "========================================="
+        echo "🎉 工作流执行完成（纯Go架构）！"
+        echo "========================================="
+        echo ""
+        echo "测试类型: {{workflow.parameters.test-type}}"
+        echo "AI分析: {{workflow.parameters.enable-ai-analysis}}"
+        echo "生成报告: {{workflow.parameters.generate-report}}"
+        echo ""
+        echo "✅ 所有步骤已成功完成（100% Go服务）。"
+        echo "✅ 无Python依赖，纯Go微服务架构。"
+        echo ""
+        echo "可以通过Argo UI查看生成的报告artifacts。"
+        echo ""
+
+---
+# GPU基准测试示例（纯Go架构）
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: gpu-benchmark-pure-go-
+  namespace: cogninexus
+  labels:
+    architecture: pure-go
+spec:
+  workflowTemplateRef:
+    name: complete-benchmark-loop-pure-go
+  arguments:
+    parameters:
+    - name: test-type
+      value: "gpu"
+    - name: gpu-count
+      value: "1"
+    - name: test-duration
+      value: "300"
+    - name: enable-ai-analysis
+      value: "true"
+    - name: enable-llm-analysis
+      value: "true"
+    - name: generate-report
+      value: "true"
+    - name: report-format
+      value: "both"
+
+---
+# CPU基准测试示例（纯Go架构）
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: cpu-benchmark-pure-go-
+  namespace: cogninexus
+  labels:
+    architecture: pure-go
+spec:
+  workflowTemplateRef:
+    name: complete-benchmark-loop-pure-go
+  arguments:
+    parameters:
+    - name: test-type
+      value: "cpu"
+    - name: gpu-count
+      value: "0"
+    - name: test-duration
+      value: "180"
+    - name: enable-ai-analysis
+      value: "true"
+    - name: generate-report
+      value: "true"
+    - name: report-format
+      value: "html"

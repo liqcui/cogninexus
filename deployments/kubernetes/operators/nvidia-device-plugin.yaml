@@ -1,0 +1,46 @@
+# NVIDIA GPU Device Plugin DaemonSet
+# This enables GPU resource scheduling in Kubernetes
+# Ref: https://github.com/NVIDIA/k8s-device-plugin
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvidia-device-plugin-daemonset
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      name: nvidia-device-plugin-ds
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        name: nvidia-device-plugin-ds
+    spec:
+      tolerations:
+      # This toleration ensures the daemonset can be scheduled on GPU nodes
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      priorityClassName: system-node-critical
+      containers:
+      - image: nvcr.io/nvidia/k8s-device-plugin:v0.14.5
+        name: nvidia-device-plugin-ctr
+        args:
+          - "--fail-on-init-error=false"
+          - "--pass-device-specs=true"
+        env:
+          - name: NVIDIA_MIG_MONITOR_DEVICES
+            value: all
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: device-plugin
+          mountPath: /var/lib/kubelet/device-plugins
+      volumes:
+      - name: device-plugin
+        hostPath:
+          path: /var/lib/kubelet/device-plugins

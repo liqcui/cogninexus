@@ -1,0 +1,65 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary and coverage
+*.test
+*.out
+coverage.html
+coverage.out
+
+# Go workspace file
+go.work
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+*.local
+
+# Logs
+*.log
+logs/
+
+# Config (sensitive)
+configs/config.local.yaml
+configs/*.local.yaml
+
+# Kubernetes
+*.kubeconfig
+
+# Temporary files
+tmp/
+temp/
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.next/
+web/out/
+web/build/
+web/.cache/
+
+# Database
+*.db
+*.sqlite
+
+# Secrets
+secrets/
+*.pem
+*.key
+*.crt

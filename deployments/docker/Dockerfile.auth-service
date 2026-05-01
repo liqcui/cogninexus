@@ -1,0 +1,45 @@
+# Multi-stage build for auth-service
+
+# Build stage
+FROM golang:1.22-alpine AS builder
+
+WORKDIR /build
+
+# Install build dependencies
+RUN apk add --no-cache git make
+
+# Copy go mod files
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build the service
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o auth-service \
+    -ldflags="-w -s" ./cmd/auth-service
+
+# Runtime stage
+FROM alpine:3.19
+
+WORKDIR /app
+
+# Install runtime dependencies
+RUN apk add --no-cache ca-certificates tzdata
+
+# Copy binary from builder
+COPY --from=builder /build/auth-service /app/
+
+# Copy configuration
+COPY configs/config.yaml /app/configs/
+
+# Create non-root user
+RUN addgroup -g 1000 appuser && \
+    adduser -D -u 1000 -G appuser appuser && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
+EXPOSE 8080 9090
+
+ENTRYPOINT ["/app/auth-service"]
