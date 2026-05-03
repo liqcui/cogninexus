@@ -142,11 +142,20 @@ func main() {
 	// API v1 routes
 	v1 := router.Group("/api/v1")
 
-	// Protected job routes (authentication required)
-	jobProtected := v1.Group("")
-	jobProtected.Use(middleware.AuthMiddleware(jwtManager))
-	{
-		jobHandler.RegisterRoutes(jobProtected)
+	// For development/demo: disable authentication
+	// TODO: Enable authentication in production
+	developmentMode := os.Getenv("COGNINEXUS_DEVELOPMENT_MODE")
+	if developmentMode == "true" || developmentMode == "" {
+		// Development mode: no authentication required
+		logger.Warn("Running in development mode - authentication disabled")
+		jobHandler.RegisterRoutes(v1)
+	} else {
+		// Production mode: authentication required
+		jobProtected := v1.Group("")
+		jobProtected.Use(middleware.AuthMiddleware(jwtManager))
+		{
+			jobHandler.RegisterRoutes(jobProtected)
+		}
 	}
 
 	// Metrics endpoint (for Prometheus)

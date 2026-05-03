@@ -1,0 +1,51 @@
+{{- if .Values.schedulerService.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-scheduler-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: scheduler-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.schedulerService.replicaCount }}
+  selector:
+    matchLabels:
+      app: scheduler-service
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: scheduler-service
+        release: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ include "cogninexus.serviceAccountName" . }}
+      containers:
+      - name: scheduler-service
+        image: "{{ .Values.global.imageRegistry }}{{ .Values.schedulerService.image.repository }}:{{ .Values.schedulerService.image.tag }}"
+        imagePullPolicy: {{ .Values.schedulerService.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8087
+        env:
+        - name: SERVER_PORT
+          value: "8087"
+        - name: DB_HOST
+          value: {{ include "cogninexus.postgresql.host" . | quote }}
+        - name: REDIS_ADDRESS
+          value: {{ include "cogninexus.redis.host" . | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          {{- toYaml .Values.schedulerService.resources | nindent 10 }}
+{{- end }}

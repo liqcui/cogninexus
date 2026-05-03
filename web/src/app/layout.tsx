@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { AntdRegistry } from '@ant-design/nextjs-registry';
 import { ConfigProvider } from 'antd';
+import { AuthProvider } from '@/contexts/AuthContext';
 import '@/styles/globals.css';
+import '@/styles/cogninexus-theme.css';
 
 export const metadata: Metadata = {
-  title: 'GPUkubeAI - Enterprise GPU Compute Platform',
+  title: 'CogniNexus - 企业级GPU算力基础架构平台',
   description: 'Intelligent GPU resource management and orchestration platform',
 };
 
@@ -14,8 +16,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body>
+    <html lang="en" style={{ width: '100%' }}>
+      <body style={{ width: '100%', margin: 0, padding: 0 }}>
         <AntdRegistry>
           <ConfigProvider
             theme={{
@@ -25,7 +27,9 @@ export default function RootLayout({
               },
             }}
           >
-            {children}
+            <AuthProvider>
+              {children}
+            </AuthProvider>
           </ConfigProvider>
         </AntdRegistry>
       </body>

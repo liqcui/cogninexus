@@ -307,3 +307,80 @@ func (s *Service) evaluateAllRules(ctx context.Context) error {
 
 	return nil
 }
+
+// GetStats retrieves monitoring statistics for dashboard
+func (s *Service) GetStats(ctx context.Context) (map[string]interface{}, error) {
+	stats := make(map[string]interface{})
+
+	// Get system health
+	health, err := s.CheckSystemHealth(ctx)
+	if err != nil {
+		s.logger.Error("Failed to get system health", zap.Error(err))
+	} else {
+		stats["system_health"] = health
+	}
+
+	// Get alert statistics for a default tenant (simplified for now)
+	// In production, this would aggregate across all tenants or use tenant from context
+	alertStats, err := s.repo.GetAlertStatistics(ctx, "system")
+	if err != nil {
+		s.logger.Debug("No alert statistics available", zap.Error(err))
+		stats["alerts"] = map[string]int{
+			"total":    0,
+			"firing":   0,
+			"resolved": 0,
+		}
+	} else {
+		stats["alerts"] = alertStats
+	}
+
+	return stats, nil
+}
+
+// GetAlertHistory retrieves alert history with pagination
+func (s *Service) GetAlertHistory(ctx context.Context, limit, offset int) ([]*Alert, int, error) {
+	// For now, return empty list
+	// In production, this would query the database for historical alerts
+	return []*Alert{}, 0, nil
+}
+
+// ExportAlertHistory exports alert history in the specified format
+func (s *Service) ExportAlertHistory(ctx context.Context, format string) ([]byte, string, string, error) {
+	// Get alert history
+	alerts, _, err := s.GetAlertHistory(ctx, 1000, 0)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("failed to get alert history: %w", err)
+	}
+
+	switch format {
+	case "csv":
+		return exportAlertsToCSV(alerts), "text/csv", "alert_history.csv", nil
+	case "json":
+		return exportAlertsToJSON(alerts), "application/json", "alert_history.json", nil
+	default:
+		return nil, "", "", fmt.Errorf("unsupported export format: %s", format)
+	}
+}
+
+// Helper functions for export
+func exportAlertsToCSV(alerts []*Alert) []byte {
+	csv := "ID,Name,Severity,Status,Created At\n"
+	for _, alert := range alerts {
+		csv += fmt.Sprintf("%s,%s,%s,%s,%s\n",
+			alert.ID,
+			alert.Name,
+			alert.Severity,
+			alert.Status,
+			alert.CreatedAt.Format(time.RFC3339),
+		)
+	}
+	return []byte(csv)
+}
+
+func exportAlertsToJSON(alerts []*Alert) []byte {
+	// Simple JSON export
+	if len(alerts) == 0 {
+		return []byte("[]")
+	}
+	return []byte(fmt.Sprintf("%v", alerts))
+}

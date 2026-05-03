@@ -1,0 +1,288 @@
+# API Gateway Route Configuration
+# Version: 1.0.0
+# Description: Defines routing rules for CogniNexus API Gateway
+
+apiVersion: gateway.cogninexus.io/v1
+kind: RouteConfig
+
+routes:
+  # ============================================================
+  # Platform Service Routes (Consolidated: Auth + Tenant + Settings)
+  # ============================================================
+
+  # Authentication Routes
+  - name: auth-routes
+    path: /api/v1/auth/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # Tenant Management Routes
+  - name: tenant-routes
+    path: /api/v1/tenants/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # User Management Routes
+  - name: user-routes
+    path: /api/v1/users/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # Role Management Routes
+  - name: role-routes
+    path: /api/v1/roles/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # Invitation Routes
+  - name: invitation-routes
+    path: /api/v1/invitations/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # Settings Routes (LLM Providers)
+  - name: settings-routes
+    path: /api/v1/settings/*
+    service: platform-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8081"
+      consul: "platform-service"
+      fallback: static
+
+  # ============================================================
+  # Other Services
+  # ============================================================
+
+  # GPU Resource Service Routes
+  - name: gpu-routes
+    path: /api/v1/gpu/*
+    service: gpu-resource-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 15s
+    retry: 3
+    discovery:
+      static: "http://localhost:8082"
+      consul: "gpu-resource-service"
+      fallback: static
+
+  # Workflow Service Routes
+  - name: workflow-routes
+    path: /api/v1/workflows/*
+    service: workflow-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 30s
+    retry: 2
+    discovery:
+      static: "http://localhost:8080"
+      consul: "workflow-service"
+      fallback: static
+
+  # Workflow API v2 (Next.js AuthContext + workflow UI use /api/v2/*)
+  - name: workflow-v2-routes
+    path: /api/v2/*
+    service: workflow-service
+    version: v2
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 60s
+    retry: 2
+    discovery:
+      static: "http://localhost:8080"
+      consul: "workflow-service"
+      fallback: static
+
+  # Dashboard Service Routes
+  - name: dashboard-routes
+    path: /api/v1/dashboard/*
+    service: dashboard-service
+    version: v1
+    methods:
+      - GET
+      - POST
+    timeout: 10s
+    retry: 2
+    discovery:
+      static: "http://localhost:8083"
+      consul: "dashboard-service"
+      fallback: static
+
+  # Job Manager Service Routes
+  - name: job-routes
+    path: /api/v1/jobs/*
+    service: job-manager-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 20s
+    retry: 3
+    discovery:
+      static: "http://localhost:8084"
+      consul: "job-manager-service"
+      fallback: static
+
+  # Billing Service Routes
+  - name: billing-routes
+    path: /api/v1/billing/*
+    service: billing-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+    timeout: 15s
+    retry: 3
+    discovery:
+      static: "http://localhost:8085"
+      consul: "billing-service"
+      fallback: static
+
+  # Monitor Service Routes
+  - name: monitor-routes
+    path: /api/v1/metrics/*
+    service: monitor-service
+    version: v1
+    methods:
+      - GET
+      - POST
+    timeout: 10s
+    retry: 2
+    discovery:
+      static: "http://localhost:8086"
+      consul: "monitor-service"
+      fallback: static
+
+  # Scheduler Service Routes
+  - name: scheduler-routes
+    path: /api/v1/scheduler/*
+    service: scheduler-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+    timeout: 15s
+    retry: 2
+    discovery:
+      static: "http://localhost:8087"
+      consul: "scheduler-service"
+      fallback: static
+
+  # Tenant Service Routes
+  - name: tenant-routes
+    path: /api/v1/tenants/*
+    service: tenant-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+    timeout: 10s
+    retry: 3
+    discovery:
+      static: "http://localhost:8088"
+      consul: "tenant-service"
+      fallback: static
+
+  # Settings Service Routes (for LLM configuration)
+  - name: settings-routes
+    path: /api/v1/settings/*
+    service: settings-service
+    version: v1
+    methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+    timeout: 10s
+    retry: 2
+    discovery:
+      static: "http://localhost:8089"
+      consul: "settings-service"
+      fallback: static

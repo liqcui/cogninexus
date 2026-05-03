@@ -1,0 +1,36 @@
+apiVersion: v2
+name: cogninexus
+description: A Helm chart for CogniNexus GPU Resource Management Platform
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+
+keywords:
+  - gpu
+  - kubernetes
+  - machine-learning
+  - resource-management
+
+home: https://github.com/liqcui/cogninexus
+sources:
+  - https://github.com/liqcui/cogninexus
+
+maintainers:
+  - name: CogniNexus Team
+    email: team@cogninexus.com
+
+dependencies:
+  - name: postgresql
+    version: 12.x.x
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  
+  - name: redis
+    version: 17.x.x
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+  
+  - name: consul
+    version: 1.x.x
+    repository: https://helm.releases.hashicorp.com
+    condition: consul.enabled

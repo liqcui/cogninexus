@@ -1,0 +1,51 @@
+# Argo Workflows Artifact Repository配置
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workflow-controller-configmap
+  namespace: cogninexus
+data:
+  config: |
+    # Artifact Repository配置
+    artifactRepository:
+      s3:
+        bucket: workflow-artifacts
+        endpoint: minio.cogninexus.svc.cluster.local:9000
+        insecure: true
+        accessKeySecret:
+          name: minio-credentials
+          key: accesskey
+        secretKeySecret:
+          name: minio-credentials
+          key: secretkey
+    
+    # Workflow默认配置
+    workflowDefaults:
+      spec:
+        # 自动创建PVC
+        volumeClaimTemplates:
+        - metadata:
+            name: workdir
+          spec:
+            accessModes: [ "ReadWriteOnce" ]
+            resources:
+              requests:
+                storage: 10Gi
+        
+        # 默认资源限制
+        podSpecPatch: |
+          containers:
+            - name: main
+              resources:
+                requests:
+                  memory: "1Gi"
+                  cpu: "500m"
+                limits:
+                  memory: "4Gi"
+                  cpu: "2"
+    
+    # 保留策略
+    retentionPolicy:
+      completed: 7d
+      failed: 7d
+      errored: 7d

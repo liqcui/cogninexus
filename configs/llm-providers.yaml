@@ -1,0 +1,90 @@
+# CogniNexus LLM Providers Configuration
+# Multiple LLM providers can be configured and users can choose which one to use
+
+# Default provider (used when not specified in request)
+default_provider: "ollama-granite"
+
+# Available LLM providers
+providers:
+  # Ollama - Local LLM (Fast, Free, Privacy)
+  ollama-granite:
+    provider: "local"
+    model: "granite3.3:2b"
+    base_url: "http://localhost:11434"
+    temperature: 0.7
+    max_tokens: 4096
+    timeout: 60s
+    description: "Fast local model (10-30s response)"
+    recommended_for: "quick_tasks"
+
+  ollama-deepseek:
+    provider: "local"
+    model: "deepseek-r1:latest"
+    base_url: "http://localhost:11434"
+    temperature: 0.7
+    max_tokens: 8192
+    timeout: 180s
+    description: "High-quality local model (60-120s response)"
+    recommended_for: "complex_workflows"
+
+  ollama-llama:
+    provider: "local"
+    model: "llama3.2:latest"
+    base_url: "http://localhost:11434"
+    temperature: 0.7
+    max_tokens: 4096
+    timeout: 60s
+    description: "Balanced local model"
+    recommended_for: "general_purpose"
+
+  # OpenAI (Requires API Key)
+  openai-gpt4:
+    provider: "openai"
+    model: "gpt-4"
+    api_key: "${OPENAI_API_KEY}"
+    temperature: 0.7
+    max_tokens: 8192
+    timeout: 60s
+    description: "OpenAI GPT-4 (best quality, paid)"
+    recommended_for: "production_critical"
+
+  openai-gpt35:
+    provider: "openai"
+    model: "gpt-3.5-turbo"
+    api_key: "${OPENAI_API_KEY}"
+    temperature: 0.7
+    max_tokens: 4096
+    timeout: 30s
+    description: "OpenAI GPT-3.5 (fast, paid)"
+    recommended_for: "production_general"
+
+  # Anthropic Claude (Requires API Key)
+  anthropic-claude:
+    provider: "anthropic"
+    model: "claude-3-sonnet-20240229"
+    api_key: "${ANTHROPIC_API_KEY}"
+    temperature: 0.7
+    max_tokens: 8192
+    timeout: 60s
+    description: "Anthropic Claude Sonnet (excellent quality, paid)"
+    recommended_for: "complex_reasoning"
+
+  # DeepSeek API (Requires API Key)
+  deepseek-api:
+    provider: "deepseek"
+    model: "deepseek-chat"
+    api_key: "${DEEPSEEK_API_KEY}"
+    base_url: "https://api.deepseek.com/v1"
+    temperature: 0.7
+    max_tokens: 4096
+    timeout: 60s
+    description: "DeepSeek Cloud API (good quality, affordable)"
+    recommended_for: "cost_effective"
+
+# Usage recommendations
+recommendations:
+  quick_prototyping: "ollama-granite"
+  production_quality: "openai-gpt4"
+  cost_optimized: "deepseek-api"
+  privacy_sensitive: "ollama-deepseek"
+  balanced: "ollama-llama"

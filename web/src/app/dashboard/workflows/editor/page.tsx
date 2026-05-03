@@ -11,7 +11,6 @@ import {
   LeftOutlined,
 } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
-import DashboardLayout from '@/components/DashboardLayout';
 import WorkflowEditor from '@/components/WorkflowEditor';
 import YAMLEditor from '@/components/YAMLEditor';
 import VersionControl from '@/components/VersionControl';
@@ -78,7 +77,7 @@ export default function WorkflowEditorPage() {
   };
 
   return (
-    <DashboardLayout>
+    <>
       <Card
         title={
           <Space>
@@ -159,6 +158,6 @@ export default function WorkflowEditorPage() {
           </TabPane>
         </Tabs>
       </Card>
-    </DashboardLayout>
+    </>
   );
 }

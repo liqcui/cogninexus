@@ -100,8 +100,13 @@ type WorkflowNode struct {
 
 // WorkflowDAG represents the workflow execution DAG
 type WorkflowDAG struct {
-	Nodes []WorkflowNode `json:"nodes"`
-	Edges []struct {
+	WorkflowID   string         `json:"workflow_id"`
+	WorkflowName string         `json:"workflow_name"`
+	Status       string         `json:"status"`
+	StartedAt    *time.Time     `json:"started_at,omitempty"`
+	FinishedAt   *time.Time     `json:"finished_at,omitempty"`
+	Nodes        []WorkflowNode `json:"nodes"`
+	Edges        []struct {
 		Source string `json:"source"`
 		Target string `json:"target"`
 	} `json:"edges"`

@@ -1,0 +1,210 @@
+#!/bin/bash
+
+# DAG Workflow Development Environment Startup Script
+#
+# This script starts all required services for DAG workflow development:
+# - PostgreSQL port forward (from Kubernetes)
+# - Workflow Service
+# - Frontend (Next.js)
+
+set -e
+
+# Colors
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m' # No Color
+
+# Configuration
+POSTGRES_NAMESPACE=${COGNINEXUS_NAMESPACE:-cogninexus}
+POSTGRES_SERVICE=${COGNINEXUS_POSTGRES_SERVICE:-postgresql}
+POSTGRES_PORT=5432
+WORKFLOW_PORT=8081
+FRONTEND_PORT=3000
+
+# Database credentials
+DB_USER=${COGNINEXUS_DB_USER:-postgres}
+DB_PASSWORD=${COGNINEXUS_DB_PASSWORD:-postgres}
+DB_NAME=${COGNINEXUS_DB_NAME:-cogninexus}
+
+# Get script directory
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+echo -e "${BLUE}╔════════════════════════════════════════════════════════╗${NC}"
+echo -e "${BLUE}║   CogniNexus DAG Workflow Development Environment     ║${NC}"
+echo -e "${BLUE}╚════════════════════════════════════════════════════════╝${NC}"
+echo ""
+
+# Function to check if port is in use
+check_port() {
+    local port=$1
+    if lsof -Pi :$port -sTCP:LISTEN -t >/dev/null 2>&1 ; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+# Function to stop process on port
+stop_port() {
+    local port=$1
+    echo -e "${YELLOW}Stopping process on port $port...${NC}"
+    lsof -ti:$port | xargs kill -9 2>/dev/null || echo "  No process on port $port"
+}
+
+# Step 1: Clean up existing processes
+echo -e "${GREEN}[1/5] Cleaning up existing processes...${NC}"
+stop_port $POSTGRES_PORT
+stop_port $WORKFLOW_PORT
+stop_port $FRONTEND_PORT
+pkill -f "port-forward.*postgresql" || true
+sleep 2
+
+# Step 2: Start PostgreSQL port forward
+echo -e "${GREEN}[2/5] Starting PostgreSQL port forward...${NC}"
+echo "  Namespace: $POSTGRES_NAMESPACE"
+echo "  Service: $POSTGRES_SERVICE"
+echo "  Port: $POSTGRES_PORT"
+
+kubectl port-forward svc/$POSTGRES_SERVICE $POSTGRES_PORT:$POSTGRES_PORT -n $POSTGRES_NAMESPACE > /tmp/pg-forward.log 2>&1 &
+PG_FORWARD_PID=$!
+
+# Wait for port forward to be ready
+sleep 3
+
+if check_port $POSTGRES_PORT; then
+    echo -e "${GREEN}  ✓ PostgreSQL port forward started (PID: $PG_FORWARD_PID)${NC}"
+else
+    echo -e "${RED}  ✗ Failed to start PostgreSQL port forward${NC}"
+    echo "  Check logs: tail -f /tmp/pg-forward.log"
+    exit 1
+fi
+
+# Step 3: Test database connection
+echo -e "${GREEN}[3/5] Testing database connection...${NC}"
+if command -v psql >/dev/null 2>&1; then
+    if PGPASSWORD=$DB_PASSWORD psql -h localhost -p $POSTGRES_PORT -U $DB_USER -d $DB_NAME -c "SELECT 1;" >/dev/null 2>&1; then
+        echo -e "${GREEN}  ✓ Database connection successful${NC}"
+
+        # Check if tables exist
+        TABLE_COUNT=$(PGPASSWORD=$DB_PASSWORD psql -h localhost -p $POSTGRES_PORT -U $DB_USER -d $DB_NAME -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'workflow%';")
+        echo "  Found $TABLE_COUNT workflow tables"
+
+        if [ "$TABLE_COUNT" -lt 5 ]; then
+            echo -e "${YELLOW}  ⚠ Some workflow tables may be missing. Run migrations if needed:${NC}"
+            echo "    psql -h localhost -p $POSTGRES_PORT -U $DB_USER -d $DB_NAME -f migrations/005_workflow_dag_enhancements.up.sql"
+        fi
+    else
+        echo -e "${YELLOW}  ⚠ Database connection test failed${NC}"
+        echo "  Will continue anyway. Check connection manually if needed."
+    fi
+else
+    echo -e "${YELLOW}  ⚠ psql not found, skipping database test${NC}"
+fi
+
+# Step 4: Start workflow service
+echo -e "${GREEN}[4/5] Starting workflow service...${NC}"
+cd "$PROJECT_ROOT"
+
+export COGNINEXUS_DB_HOST=localhost
+export COGNINEXUS_DB_PORT=$POSTGRES_PORT
+export COGNINEXUS_DB_USER=$DB_USER
+export COGNINEXUS_DB_PASSWORD=$DB_PASSWORD
+export COGNINEXUS_DB_NAME=$DB_NAME
+export COGNINEXUS_DEVELOPMENT_MODE=true
+
+go run cmd/workflow-service/main.go > /tmp/workflow-service.log 2>&1 &
+WORKFLOW_PID=$!
+
+# Wait for workflow service to start
+echo "  Waiting for workflow service to start..."
+sleep 5
+
+if check_port $WORKFLOW_PORT; then
+    # Test health endpoint
+    if curl -s http://localhost:$WORKFLOW_PORT/health | grep -q "healthy"; then
+        echo -e "${GREEN}  ✓ Workflow service started (PID: $WORKFLOW_PID)${NC}"
+        echo "  Health check: http://localhost:$WORKFLOW_PORT/health"
+    else
+        echo -e "${YELLOW}  ⚠ Workflow service started but health check failed${NC}"
+        echo "  Check logs: tail -f /tmp/workflow-service.log"
+    fi
+else
+    echo -e "${RED}  ✗ Failed to start workflow service${NC}"
+    echo "  Check logs: tail -f /tmp/workflow-service.log"
+    exit 1
+fi
+
+# Step 5: Start frontend
+echo -e "${GREEN}[5/5] Starting frontend...${NC}"
+cd "$PROJECT_ROOT/web"
+
+# Create/update .env.development.local
+cat > .env.development.local << EOF
+# Auto-generated by start-dag-dev.sh
+NEXT_PUBLIC_API_URL=http://localhost:$WORKFLOW_PORT
+NEXT_PUBLIC_WORKFLOW_API_URL=http://localhost:8080
+NEXT_PUBLIC_DEV_MODE=true
+EOF
+
+echo "  Updated .env.development.local"
+
+npm run dev > /tmp/nextjs.log 2>&1 &
+FRONTEND_PID=$!
+
+# Wait for frontend to start
+echo "  Waiting for frontend to start..."
+sleep 8
+
+if check_port $FRONTEND_PORT; then
+    echo -e "${GREEN}  ✓ Frontend started (PID: $FRONTEND_PID)${NC}"
+else
+    echo -e "${YELLOW}  ⚠ Frontend may still be starting...${NC}"
+    echo "  Check logs: tail -f /tmp/nextjs.log"
+fi
+
+# Summary
+echo ""
+echo -e "${BLUE}╔════════════════════════════════════════════════════════╗${NC}"
+echo -e "${BLUE}║               Services Started Successfully            ║${NC}"
+echo -e "${BLUE}╚════════════════════════════════════════════════════════╝${NC}"
+echo ""
+echo -e "${GREEN}Services:${NC}"
+echo "  PostgreSQL:       localhost:$POSTGRES_PORT (forwarded from k8s)"
+echo "  Workflow Service: http://localhost:$WORKFLOW_PORT"
+echo "  Frontend:         http://localhost:$FRONTEND_PORT"
+echo ""
+echo -e "${GREEN}URLs:${NC}"
+echo "  Dashboard:        http://localhost:$FRONTEND_PORT/dashboard"
+echo "  DAG Editor:       http://localhost:$FRONTEND_PORT/dashboard/workflows"
+echo "  Workflow Monitor: http://localhost:$FRONTEND_PORT/dashboard/workflows/monitor"
+echo "  API Health:       http://localhost:$WORKFLOW_PORT/health"
+echo ""
+echo -e "${GREEN}Process IDs:${NC}"
+echo "  PostgreSQL Forward: $PG_FORWARD_PID"
+echo "  Workflow Service:   $WORKFLOW_PID"
+echo "  Frontend:           $FRONTEND_PID"
+echo ""
+echo -e "${GREEN}Log Files:${NC}"
+echo "  PostgreSQL: /tmp/pg-forward.log"
+echo "  Workflow:   /tmp/workflow-service.log"
+echo "  Frontend:   /tmp/nextjs.log"
+echo ""
+echo -e "${YELLOW}Tip: Use 'tail -f /tmp/*.log' to monitor all logs${NC}"
+echo ""
+echo -e "${GREEN}To stop all services:${NC}"
+echo "  kill $PG_FORWARD_PID $WORKFLOW_PID $FRONTEND_PID"
+echo "  or run: ./scripts/stop-dag-dev.sh"
+echo ""
+
+# Save PIDs to file for easy cleanup
+cat > /tmp/dag-dev-pids.txt << EOF
+$PG_FORWARD_PID
+$WORKFLOW_PID
+$FRONTEND_PID
+EOF
+
+echo -e "${GREEN}✓ All services are ready!${NC}"
+echo ""

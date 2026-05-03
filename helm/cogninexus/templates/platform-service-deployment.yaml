@@ -1,0 +1,97 @@
+{{- if .Values.platformService.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-platform-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: platform-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.platformService.replicaCount }}
+  selector:
+    matchLabels:
+      app: platform-service
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: platform-service
+        release: {{ .Release.Name }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: {{ include "cogninexus.serviceAccountName" . }}
+      containers:
+      - name: platform-service
+        image: "{{ .Values.global.imageRegistry }}{{ .Values.platformService.image.repository }}:{{ .Values.platformService.image.tag }}"
+        imagePullPolicy: {{ .Values.platformService.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8081
+          protocol: TCP
+        env:
+        - name: SERVER_PORT
+          value: "8081"
+        - name: SERVER_MODE
+          value: "release"
+        - name: DB_HOST
+          value: {{ include "cogninexus.postgresql.host" . | quote }}
+        - name: DB_PORT
+          value: "5432"
+        - name: DB_NAME
+          value: "cogninexus"
+        - name: DB_USER
+          value: "cogninexus"
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "cogninexus.fullname" . }}-postgresql
+              key: password
+        - name: REDIS_ADDRESS
+          value: {{ include "cogninexus.redis.host" . | quote }}
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "cogninexus.fullname" . }}-secrets
+              key: jwt-secret
+        - name: JWT_EXPIRATION
+          value: {{ .Values.platformService.config.jwtExpiration | quote }}
+        - name: REFRESH_EXPIRATION
+          value: {{ .Values.platformService.config.refreshExpiration | quote }}
+        - name: PASSWORD_BCRYPT_COST
+          value: {{ .Values.platformService.config.passwordBcryptCost | quote }}
+        - name: CONSUL_ENABLED
+          value: {{ .Values.consul.enabled | quote }}
+        {{- if .Values.consul.enabled }}
+        - name: CONSUL_ADDRESS
+          value: {{ include "cogninexus.consul.host" . | quote }}
+        {{- end }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        resources:
+          {{- toYaml .Values.platformService.resources | nindent 10 }}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+{{- end }}

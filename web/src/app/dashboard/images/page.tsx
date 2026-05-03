@@ -37,7 +37,6 @@ import {
   EyeOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import DashboardLayout from '@/components/DashboardLayout';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
@@ -492,7 +491,7 @@ export default function ImagesPage() {
   );
 
   return (
-    <DashboardLayout>
+    <>
       <div style={{ marginBottom: 24 }}>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
           <Title level={2} style={{ margin: 0 }}>Image Management</Title>
@@ -793,6 +792,6 @@ export default function ImagesPage() {
           </Space>
         )}
       </Drawer>
-    </DashboardLayout>
+    </>
   );
 }

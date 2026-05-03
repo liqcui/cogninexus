@@ -5,46 +5,30 @@ import {
   Card,
   Row,
   Col,
-  Input,
-  Select,
   Space,
   Tag,
   Button,
-  Modal,
   Typography,
   Divider,
-  Rate,
-  Statistic,
   Badge,
-  Tabs,
   Empty,
   message,
-  Drawer,
+  Tabs,
 } from 'antd';
 import {
-  SearchOutlined,
-  StarOutlined,
   StarFilled,
   DownloadOutlined,
-  EyeOutlined,
   RocketOutlined,
   ExperimentOutlined,
   BarChartOutlined,
-  FileTextOutlined,
   PlayCircleOutlined,
-  CopyOutlined,
-  HeartOutlined,
-  HeartFilled,
   ClockCircleOutlined,
+  ApiOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
-import DashboardLayout from '@/components/DashboardLayout';
-import WorkflowDAG from '@/components/WorkflowDAG';
-import { workflowService } from '@/services';
-import dayjs from 'dayjs';
+import Link from 'next/link';
 
 const { Title, Text, Paragraph } = Typography;
-const { Search } = Input;
-const { TabPane } = Tabs;
 
 interface WorkflowTemplate {
   id: string;
@@ -66,125 +50,207 @@ interface WorkflowTemplate {
 }
 
 const categories = [
-  { value: 'all', label: 'All Categories', icon: <BarChartOutlined /> },
-  { value: 'benchmark', label: 'Benchmarking', icon: <RocketOutlined /> },
-  { value: 'training', label: 'ML Training', icon: <ExperimentOutlined /> },
-  { value: 'analysis', label: 'Analysis', icon: <BarChartOutlined /> },
-  { value: 'report', label: 'Reporting', icon: <FileTextOutlined /> },
+  { value: 'all', label: '全部', icon: <BarChartOutlined /> },
+  { value: 'ml', label: '机器学习', icon: <ExperimentOutlined /> },
+  { value: 'performance', label: '性能测试', icon: <RocketOutlined /> },
+  { value: 'analysis', label: '结果分析', icon: <BarChartOutlined /> },
+  { value: 'stability', label: '稳定性', icon: <ClockCircleOutlined /> },
+  { value: 'business', label: '业务场景', icon: <ApiOutlined /> },
 ];
 
-// Mock templates data
+// Mock templates data based on the screenshot
 const mockTemplates: WorkflowTemplate[] = [
   {
     id: '1',
-    name: 'GPU Benchmark Complete Loop',
-    description: 'Complete GPU benchmarking workflow with AI analysis and PDF report generation',
-    category: 'benchmark',
-    tags: ['gpu', 'benchmark', 'ai-analysis', 'report'],
+    name: 'PyTorch分布式训练',
+    description: '支持ResNet/VGG/EfficientNet等模型的分布式训练',
+    category: 'ml',
+    tags: ['PyTorch', 'DDP', 'ResNet'],
     author: 'CogniNexus Team',
-    rating: 4.8,
-    downloads: 1250,
+    rating: 4.9,
+    downloads: 2156,
     favorites: 342,
     version: '2.0.0',
+    thumbnail: '🧠',
     createdAt: '2024-01-15T10:00:00Z',
     updatedAt: '2024-04-20T15:30:00Z',
-    parameters: [
-      { name: 'test-type', type: 'string', default: 'gpu', description: 'Type of test: cpu, gpu, comprehensive' },
-      { name: 'duration', type: 'number', default: 300, description: 'Test duration in seconds' },
-      { name: 'gpu-count', type: 'number', default: 1, description: 'Number of GPUs to test' },
-    ],
-    dagData: {
-      nodes: [
-        { id: 'step1', name: 'Run Benchmark', type: 'benchmark', status: 'Succeeded', duration: '2m 30s' },
-        { id: 'step2', name: 'Collect Results', type: 'collect', status: 'Succeeded', duration: '15s' },
-        { id: 'step3', name: 'AI Analysis', type: 'analyze', status: 'Succeeded', duration: '45s' },
-        { id: 'step4', name: 'Generate Report', type: 'report', status: 'Succeeded', duration: '30s' },
-      ],
-      edges: [
-        { from: 'step1', to: 'step2' },
-        { from: 'step2', to: 'step3' },
-        { from: 'step3', to: 'step4' },
-      ],
-    },
   },
   {
     id: '2',
-    name: 'PyTorch Distributed Training',
-    description: 'Distributed PyTorch training with automatic checkpoint and tensorboard',
-    category: 'training',
-    tags: ['pytorch', 'distributed', 'training', 'ml'],
-    author: 'ML Community',
-    rating: 4.6,
-    downloads: 890,
-    favorites: 256,
-    version: '1.5.0',
-    createdAt: '2024-02-10T08:00:00Z',
-    updatedAt: '2024-04-15T12:00:00Z',
-    parameters: [
-      { name: 'model-type', type: 'string', default: 'resnet50', description: 'Model architecture' },
-      { name: 'epochs', type: 'number', default: 100, description: 'Number of training epochs' },
-      { name: 'batch-size', type: 'number', default: 32, description: 'Batch size per GPU' },
-    ],
-    dagData: {
-      nodes: [
-        { id: 'step1', name: 'Prepare Data', type: 'default', status: 'Succeeded' },
-        { id: 'step2', name: 'Train Model', type: 'default', status: 'Succeeded' },
-        { id: 'step3', name: 'Evaluate', type: 'analyze', status: 'Succeeded' },
-      ],
-      edges: [
-        { from: 'step1', to: 'step2' },
-        { from: 'step2', to: 'step3' },
-      ],
-    },
+    name: 'LLM LoRA微调',
+    description: '大语言模型LoRA微调，支持Llama/Mistral/Qwen等模型',
+    category: 'ml',
+    tags: ['HuggingFace', 'LoRA', 'Llama'],
+    author: 'AI Research Lab',
+    rating: 4.8,
+    downloads: 1892,
+    favorites: 687,
+    version: '3.0.0',
+    thumbnail: '🦙',
+    createdAt: '2024-03-01T10:00:00Z',
+    updatedAt: '2024-05-01T09:00:00Z',
   },
   {
     id: '3',
-    name: 'LLM Fine-tuning Pipeline',
-    description: 'End-to-end LLM fine-tuning with LoRA, evaluation and deployment',
-    category: 'training',
-    tags: ['llm', 'lora', 'fine-tuning', 'transformers'],
-    author: 'AI Research Lab',
-    rating: 4.9,
-    downloads: 2100,
-    favorites: 687,
-    version: '3.0.0',
-    createdAt: '2024-03-01T10:00:00Z',
-    updatedAt: '2024-05-01T09:00:00Z',
-    parameters: [
-      { name: 'base-model', type: 'string', default: 'llama-2-7b', description: 'Base model name' },
-      { name: 'dataset', type: 'string', default: 'alpaca', description: 'Training dataset' },
-      { name: 'lora-rank', type: 'number', default: 8, description: 'LoRA rank' },
-    ],
+    name: 'GPU基准测试',
+    description: 'GPU压力测试和CUDA性能评估',
+    category: 'performance',
+    tags: ['CUDA', 'Benchmark', 'Stress'],
+    author: 'Performance Team',
+    rating: 4.8,
+    downloads: 3421,
+    favorites: 512,
+    version: '1.8.0',
+    thumbnail: '🎮',
+    createdAt: '2024-01-20T14:00:00Z',
+    updatedAt: '2024-04-25T16:00:00Z',
   },
   {
     id: '4',
-    name: 'Performance Analysis Suite',
-    description: 'Comprehensive performance analysis with AI-powered insights',
-    category: 'analysis',
-    tags: ['analysis', 'performance', 'ai', 'insights'],
-    author: 'Performance Team',
+    name: '全维度性能测试',
+    description: 'GPU/CPU/内存/网络/存储综合评估',
+    category: 'performance',
+    tags: ['Comprehensive', 'System'],
+    author: 'CogniNexus Team',
     rating: 4.7,
-    downloads: 650,
-    favorites: 189,
-    version: '1.8.0',
-    createdAt: '2024-01-20T14:00:00Z',
-    updatedAt: '2024-04-25T16:00:00Z',
+    downloads: 2789,
+    favorites: 423,
+    version: '2.1.0',
+    thumbnail: '⚡',
+    createdAt: '2024-02-10T08:00:00Z',
+    updatedAt: '2024-04-15T12:00:00Z',
+  },
+  {
+    id: '5',
+    name: '内存/网络/磁盘测试',
+    description: '内存带宽、网络吞吐、磁盘IO性能测试',
+    category: 'performance',
+    tags: ['Memory', 'Network', 'Disk'],
+    author: 'Infrastructure Team',
+    rating: 4.6,
+    downloads: 1567,
+    favorites: 298,
+    version: '1.5.0',
+    thumbnail: '💾',
+    createdAt: '2024-01-25T10:00:00Z',
+    updatedAt: '2024-04-10T14:00:00Z',
+  },
+  {
+    id: '6',
+    name: 'AI分析闭环',
+    description: '自动收集工作流结果并进行AI智能分析',
+    category: 'analysis',
+    tags: ['AI', 'LLM', 'Automation'],
+    author: 'AI Team',
+    rating: 4.9,
+    downloads: 1234,
+    favorites: 456,
+    version: '2.5.0',
+    thumbnail: '🤖',
+    createdAt: '2024-03-15T09:00:00Z',
+    updatedAt: '2024-05-02T11:00:00Z',
+  },
+  {
+    id: '7',
+    name: 'AI训练结果分析',
+    description: '深度学习训练过程和结果的智能分析',
+    category: 'analysis',
+    tags: ['Training', 'Analysis'],
+    author: 'ML Team',
+    rating: 4.7,
+    downloads: 987,
+    favorites: 234,
+    version: '1.9.0',
+    thumbnail: '📊',
+    createdAt: '2024-02-20T10:00:00Z',
+    updatedAt: '2024-04-18T15:00:00Z',
+  },
+  {
+    id: '8',
+    name: '长时间稳定性测试',
+    description: '7x24小时压力测试，验证系统长期稳定性',
+    category: 'stability',
+    tags: ['Stability', '24/7', 'Stress'],
+    author: 'QA Team',
+    rating: 4.8,
+    downloads: 1456,
+    favorites: 367,
+    version: '1.6.0',
+    thumbnail: '⏱️',
+    createdAt: '2024-02-05T08:00:00Z',
+    updatedAt: '2024-04-22T16:00:00Z',
+  },
+  {
+    id: '9',
+    name: '故障注入测试',
+    description: '模拟各种故障场景，测试系统鲁棒性',
+    category: 'stability',
+    tags: ['Fault', 'Injection', 'Chaos'],
+    author: 'Reliability Team',
+    rating: 4.6,
+    downloads: 892,
+    favorites: 198,
+    version: '1.3.0',
+    thumbnail: '💥',
+    createdAt: '2024-02-28T10:00:00Z',
+    updatedAt: '2024-04-12T14:00:00Z',
+  },
+  {
+    id: '10',
+    name: '推理性能测试',
+    description: 'AI模型推理服务性能测试（ResNet-50, BERT等）',
+    category: 'performance',
+    tags: ['Inference', 'Performance'],
+    author: 'Inference Team',
+    rating: 4.7,
+    downloads: 1123,
+    favorites: 289,
+    version: '2.0.0',
+    thumbnail: '🚀',
+    createdAt: '2024-03-10T09:00:00Z',
+    updatedAt: '2024-04-28T13:00:00Z',
+  },
+  {
+    id: '11',
+    name: '科学计算测试',
+    description: '高性能科学计算工作负载性能评估',
+    category: 'performance',
+    tags: ['Scientific', 'HPC'],
+    author: 'HPC Team',
+    rating: 4.5,
+    downloads: 756,
+    favorites: 167,
+    version: '1.4.0',
+    thumbnail: '🔬',
+    createdAt: '2024-03-20T11:00:00Z',
+    updatedAt: '2024-04-30T10:00:00Z',
+  },
+  {
+    id: '12',
+    name: '完整ML训练闭环',
+    description: '数据准备→模型训练→评估→部署整路流程',
+    category: 'business',
+    tags: ['End-to-End', 'Production'],
+    author: 'MLOps Team',
+    rating: 4.9,
+    downloads: 2345,
+    favorites: 789,
+    version: '3.1.0',
+    thumbnail: '🔄',
+    createdAt: '2024-04-01T08:00:00Z',
+    updatedAt: '2024-05-05T12:00:00Z',
   },
 ];
 
 export default function TemplatesMarketPage() {
+  const [activeTab, setActiveTab] = useState('templates');
   const [templates, setTemplates] = useState<WorkflowTemplate[]>(mockTemplates);
   const [filteredTemplates, setFilteredTemplates] = useState<WorkflowTemplate[]>(mockTemplates);
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('popular');
-  const [selectedTemplate, setSelectedTemplate] = useState<WorkflowTemplate | null>(null);
-  const [detailsVisible, setDetailsVisible] = useState(false);
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     filterTemplates();
-  }, [selectedCategory, searchQuery, sortBy]);
+  }, [selectedCategory]);
 
   const filterTemplates = () => {
     let filtered = templates;
@@ -194,44 +260,17 @@ export default function TemplatesMarketPage() {
       filtered = filtered.filter((t) => t.category === selectedCategory);
     }
 
-    // Filter by search query
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (t) =>
-          t.name.toLowerCase().includes(query) ||
-          t.description.toLowerCase().includes(query) ||
-          t.tags.some((tag) => tag.toLowerCase().includes(query))
-      );
-    }
-
-    // Sort
-    filtered = [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case 'popular':
-          return b.downloads - a.downloads;
-        case 'rating':
-          return b.rating - a.rating;
-        case 'recent':
-          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-        default:
-          return 0;
-      }
-    });
+    // Sort by downloads
+    filtered = [...filtered].sort((a, b) => b.downloads - a.downloads);
 
     setFilteredTemplates(filtered);
   };
 
-  const handleViewDetails = (template: WorkflowTemplate) => {
-    setSelectedTemplate(template);
-    setDetailsVisible(true);
-  };
-
   const handleImport = async (template: WorkflowTemplate) => {
     try {
-      // Simulate import API call
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      message.success(`Template "${template.name}" imported successfully!`);
+      // Simulate import API call - this will open the wizard
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      message.success(`正在启动模板向导：${template.name}`);
 
       // Update downloads count
       setTemplates((prev) =>
@@ -240,360 +279,172 @@ export default function TemplatesMarketPage() {
         )
       );
     } catch (error) {
-      message.error('Failed to import template');
+      message.error('启动模板失败');
     }
   };
 
-  const handleFavorite = (templateId: string) => {
-    setFavorites((prev) => {
-      const newFavorites = new Set(prev);
-      if (newFavorites.has(templateId)) {
-        newFavorites.delete(templateId);
-        message.info('Removed from favorites');
-      } else {
-        newFavorites.add(templateId);
-        message.success('Added to favorites');
-      }
-      return newFavorites;
-    });
-
-    // Update favorites count
-    setTemplates((prev) =>
-      prev.map((t) =>
-        t.id === templateId
-          ? { ...t, favorites: favorites.has(templateId) ? t.favorites - 1 : t.favorites + 1 }
-          : t
-      )
-    );
-  };
-
   return (
-    <DashboardLayout>
-      <div style={{ marginBottom: 24 }}>
-        <Title level={2}>Workflow Template Market</Title>
+    <>
+      <div style={{ marginBottom: 16 }}>
+        <Title level={2} style={{ marginBottom: 8 }}>📚 工作流资源库</Title>
         <Text type="secondary">
-          Browse and import ready-to-use workflow templates
+          预定义的工作流模板和原子步骤，快速构建AI训练和测试流程
         </Text>
       </div>
 
-      {/* Filters and Search */}
-      <Card style={{ marginBottom: 24 }}>
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={12} md={8}>
-            <Search
-              placeholder="Search templates..."
-              prefix={<SearchOutlined />}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              allowClear
-            />
-          </Col>
-
-          <Col xs={24} sm={12} md={8}>
-            <Select
-              style={{ width: '100%' }}
-              value={selectedCategory}
-              onChange={setSelectedCategory}
-              options={categories.map((cat) => ({
-                value: cat.value,
-                label: (
-                  <Space>
-                    {cat.icon}
-                    {cat.label}
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        size="large"
+        items={[
+          {
+            key: 'templates',
+            label: (
+              <span>
+                <FileTextOutlined /> 工作流模板
+              </span>
+            ),
+            children: (
+              <>
+                {/* Category Filters */}
+                <div style={{ marginBottom: 24 }}>
+                  <Space size="middle" wrap>
+                    {categories.map((cat) => (
+                      <Button
+                        key={cat.value}
+                        type={selectedCategory === cat.value ? 'primary' : 'default'}
+                        icon={cat.icon}
+                        onClick={() => setSelectedCategory(cat.value)}
+                        size="large"
+                      >
+                        {cat.label}
+                      </Button>
+                    ))}
                   </Space>
-                ),
-              }))}
-            />
-          </Col>
+                </div>
 
-          <Col xs={24} sm={12} md={8}>
-            <Select
-              style={{ width: '100%' }}
-              value={sortBy}
-              onChange={setSortBy}
-              options={[
-                { value: 'popular', label: 'Most Popular' },
-                { value: 'rating', label: 'Highest Rated' },
-                { value: 'recent', label: 'Recently Updated' },
-              ]}
-            />
-          </Col>
-        </Row>
-      </Card>
+                <div>
 
-      {/* Statistics */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={24} sm={8}>
-          <Card>
-            <Statistic
-              title="Total Templates"
-              value={templates.length}
-              prefix={<FileTextOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card>
-            <Statistic
-              title="Total Downloads"
-              value={templates.reduce((sum, t) => sum + t.downloads, 0)}
-              prefix={<DownloadOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card>
-            <Statistic
-              title="Your Favorites"
-              value={favorites.size}
-              prefix={<HeartFilled style={{ color: '#ff4d4f' }} />}
-            />
-          </Card>
-        </Col>
-      </Row>
 
       {/* Templates Grid */}
       {filteredTemplates.length === 0 ? (
-        <Empty description="No templates found" />
+        <Empty description="未找到相关模板" />
       ) : (
         <Row gutter={[16, 16]}>
-          {filteredTemplates.map((template) => (
-            <Col key={template.id} xs={24} sm={12} lg={8} xl={6}>
-              <Badge.Ribbon
-                text={`v${template.version}`}
-                color="blue"
-              >
-                <Card
-                  hoverable
-                  cover={
-                    <div
-                      style={{
-                        height: 150,
-                        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'white',
-                        fontSize: 48,
-                      }}
-                    >
-                      {categories.find((c) => c.value === template.category)?.icon}
+          {filteredTemplates.map((template) => {
+            const categoryColors: Record<string, string> = {
+              ml: '#722ed1',
+              performance: '#faad14',
+              analysis: '#13c2c2',
+              stability: '#52c41a',
+              business: '#1890ff',
+            };
+            const categoryLabels: Record<string, string> = {
+              ml: 'ML训练',
+              performance: '性能测试',
+              analysis: 'AI分析',
+              stability: '稳定性',
+              business: '业务场景',
+            };
+
+            return (
+              <Col key={template.id} xs={24} sm={12} lg={8}>
+                <Badge.Ribbon
+                  text={categoryLabels[template.category] || template.category}
+                  color={categoryColors[template.category] || 'blue'}
+                >
+                  <Card
+                    hoverable
+                    style={{ height: '100%' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: 12 }}>
+                      <div
+                        style={{
+                          fontSize: 48,
+                          marginRight: 16,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {template.thumbnail || '📦'}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Title level={4} style={{ marginBottom: 4 }}>
+                          {template.name}
+                        </Title>
+                        <Paragraph
+                          ellipsis={{ rows: 2 }}
+                          type="secondary"
+                          style={{ marginBottom: 8, fontSize: 13 }}
+                        >
+                          {template.description}
+                        </Paragraph>
+                      </div>
                     </div>
-                  }
-                  actions={[
+
+                    <Space split={<Divider type="vertical" />} style={{ marginBottom: 12 }}>
+                      <Space size={4}>
+                        <StarFilled style={{ color: '#faad14', fontSize: 14 }} />
+                        <Text strong>{template.rating}</Text>
+                      </Space>
+                      <Space size={4}>
+                        <DownloadOutlined style={{ fontSize: 14 }} />
+                        <Text>{template.downloads.toLocaleString()}次</Text>
+                      </Space>
+                    </Space>
+
+                    <div style={{ marginBottom: 12 }}>
+                      <Space wrap size={[4, 4]}>
+                        {template.tags.map((tag) => (
+                          <Tag key={tag} style={{ margin: 0 }}>
+                            {tag}
+                          </Tag>
+                        ))}
+                      </Space>
+                    </div>
+
                     <Button
-                      key="favorite"
-                      type="text"
-                      icon={
-                        favorites.has(template.id) ? (
-                          <HeartFilled style={{ color: '#ff4d4f' }} />
-                        ) : (
-                          <HeartOutlined />
-                        )
-                      }
-                      onClick={() => handleFavorite(template.id)}
-                    >
-                      {template.favorites}
-                    </Button>,
-                    <Button
-                      key="view"
-                      type="text"
-                      icon={<EyeOutlined />}
-                      onClick={() => handleViewDetails(template)}
-                    >
-                      View
-                    </Button>,
-                    <Button
-                      key="import"
-                      type="text"
-                      icon={<DownloadOutlined />}
+                      type="primary"
+                      block
+                      icon={<PlayCircleOutlined />}
                       onClick={() => handleImport(template)}
                     >
-                      Import
-                    </Button>,
-                  ]}
-                >
-                  <Card.Meta
-                    title={template.name}
-                    description={
-                      <Paragraph
-                        ellipsis={{ rows: 2 }}
-                        style={{ marginBottom: 12, minHeight: 40 }}
-                      >
-                        {template.description}
-                      </Paragraph>
-                    }
-                  />
-
-                  <Space wrap style={{ marginBottom: 8 }}>
-                    {template.tags.slice(0, 3).map((tag) => (
-                      <Tag key={tag} color="blue">
-                        {tag}
-                      </Tag>
-                    ))}
-                  </Space>
-
-                  <Divider style={{ margin: '12px 0' }} />
-
-                  <Space split={<Divider type="vertical" />} style={{ width: '100%', justifyContent: 'space-around' }}>
-                    <div>
-                      <StarFilled style={{ color: '#faad14' }} />
-                      <Text style={{ marginLeft: 4 }}>{template.rating}</Text>
-                    </div>
-                    <div>
-                      <DownloadOutlined />
-                      <Text style={{ marginLeft: 4 }}>{template.downloads}</Text>
-                    </div>
-                  </Space>
-
-                  <Divider style={{ margin: '12px 0' }} />
-
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    by {template.author}
-                  </Text>
-                </Card>
-              </Badge.Ribbon>
-            </Col>
-          ))}
+                      使用模板
+                    </Button>
+                  </Card>
+                </Badge.Ribbon>
+              </Col>
+            );
+          })}
         </Row>
       )}
-
-      {/* Template Details Drawer */}
-      <Drawer
-        title={selectedTemplate?.name}
-        open={detailsVisible}
-        onClose={() => setDetailsVisible(false)}
-        width="80%"
-      >
-        {selectedTemplate && (
-          <div>
-            <Space style={{ marginBottom: 16 }}>
-              <Rate disabled value={selectedTemplate.rating} allowHalf />
-              <Text>({selectedTemplate.rating})</Text>
-              <Divider type="vertical" />
-              <Text type="secondary">
-                <DownloadOutlined /> {selectedTemplate.downloads} downloads
-              </Text>
-              <Divider type="vertical" />
-              <Text type="secondary">
-                <HeartOutlined /> {selectedTemplate.favorites} favorites
-              </Text>
-            </Space>
-
-            <Paragraph>{selectedTemplate.description}</Paragraph>
-
-            <Space wrap style={{ marginBottom: 16 }}>
-              {selectedTemplate.tags.map((tag) => (
-                <Tag key={tag} color="blue">
-                  {tag}
-                </Tag>
-              ))}
-            </Space>
-
-            <Tabs defaultActiveKey="overview">
-              <TabPane tab="Overview" key="overview">
-                <Card title="Template Information" style={{ marginBottom: 16 }}>
-                  <Row gutter={[16, 16]}>
-                    <Col span={12}>
-                      <Text strong>Author:</Text> {selectedTemplate.author}
-                    </Col>
-                    <Col span={12}>
-                      <Text strong>Version:</Text> {selectedTemplate.version}
-                    </Col>
-                    <Col span={12}>
-                      <Text strong>Category:</Text>{' '}
-                      <Tag>{selectedTemplate.category}</Tag>
-                    </Col>
-                    <Col span={12}>
-                      <Text strong>Updated:</Text>{' '}
-                      {dayjs(selectedTemplate.updatedAt).format('YYYY-MM-DD')}
-                    </Col>
-                  </Row>
-                </Card>
-
-                {selectedTemplate.parameters && selectedTemplate.parameters.length > 0 && (
-                  <Card title="Parameters">
-                    {selectedTemplate.parameters.map((param) => (
-                      <div key={param.name} style={{ marginBottom: 12 }}>
-                        <Text code>{param.name}</Text>
-                        <br />
-                        <Text type="secondary">{param.description}</Text>
-                        <br />
-                        <Text type="secondary">
-                          Type: {param.type}, Default: {String(param.default)}
-                        </Text>
-                      </div>
-                    ))}
-                  </Card>
-                )}
-              </TabPane>
-
-              <TabPane tab="Workflow DAG" key="dag">
-                {selectedTemplate.dagData ? (
-                  <div style={{ height: 500 }}>
-                    <WorkflowDAG
-                      workflowId={selectedTemplate.id}
-                      dagData={selectedTemplate.dagData}
-                      direction="TB"
-                    />
-                  </div>
-                ) : (
-                  <Empty description="DAG preview not available" />
-                )}
-              </TabPane>
-
-              <TabPane tab="YAML" key="yaml">
-                <Card
-                  extra={
-                    <Button
-                      icon={<CopyOutlined />}
-                      onClick={() => {
-                        navigator.clipboard.writeText(selectedTemplate.yaml || '');
-                        message.success('YAML copied to clipboard');
-                      }}
-                    >
-                      Copy
-                    </Button>
-                  }
-                >
-                  <pre
-                    style={{
-                      background: '#f5f5f5',
-                      padding: 16,
-                      borderRadius: 4,
-                      overflow: 'auto',
-                    }}
-                  >
-                    {selectedTemplate.yaml || '# YAML not available'}
-                  </pre>
-                </Card>
-              </TabPane>
-            </Tabs>
-
-            <Divider />
-
-            <Space>
-              <Button
-                type="primary"
-                size="large"
-                icon={<DownloadOutlined />}
-                onClick={() => handleImport(selectedTemplate)}
-              >
-                Import Template
-              </Button>
-              <Button
-                size="large"
-                icon={<PlayCircleOutlined />}
-                onClick={() => {
-                  message.info('Running template...');
-                }}
-              >
-                Run Now
-              </Button>
-            </Space>
-          </div>
-        )}
-      </Drawer>
-    </DashboardLayout>
+                </div>
+              </>
+            ),
+          },
+          {
+            key: 'atomic-steps',
+            label: (
+              <span>
+                <ApiOutlined /> 原子步骤库
+              </span>
+            ),
+            children: (
+              <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+                <ApiOutlined style={{ fontSize: 64, color: '#1890ff', marginBottom: 24 }} />
+                <Title level={3}>原子步骤库</Title>
+                <Paragraph type="secondary" style={{ marginBottom: 24 }}>
+                  30个生产级原子步骤，覆盖数据处理、训练、评估、分析、基准测试和稳定性测试全流程
+                </Paragraph>
+                <Link href="/dashboard/atomic-steps">
+                  <Button type="primary" size="large" icon={<ApiOutlined />}>
+                    前往原子步骤库
+                  </Button>
+                </Link>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </>
   );
 }

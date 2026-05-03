@@ -59,7 +59,7 @@ make dev-setup
 ```
 
 This will:
-- Create a kind cluster named `gpukubeai`
+- Create a kind cluster named `cogninexus`
 - Deploy PostgreSQL
 - Deploy Redis
 - Create necessary namespaces
@@ -68,12 +68,12 @@ This will:
 
 First, port-forward PostgreSQL:
 ```bash
-kubectl port-forward -n gpukubeai svc/postgres 5432:5432 &
+kubectl port-forward -n cogninexus svc/postgres 5432:5432 &
 ```
 
 Then run migrations:
 ```bash
-make migrate-up DB_URL="postgres://gpukubeai:changeme@localhost:5432/gpukubeai?sslmode=disable"
+make migrate-up DB_URL="postgres://cogninexus:changeme@localhost:5432/cogninexus?sslmode=disable"
 ```
 
 ### 5. Set Environment Variables
@@ -81,9 +81,9 @@ make migrate-up DB_URL="postgres://gpukubeai:changeme@localhost:5432/gpukubeai?s
 Create a `.env` file:
 ```bash
 cat > .env <<EOF
-GPUKUBEAI_AUTH_JWT_SECRET=your-super-secret-jwt-key-change-this
-GPUKUBEAI_DATABASE_PASSWORD=changeme
-GPUKUBEAI_REDIS_PASSWORD=
+COGNINEXUS_AUTH_JWT_SECRET=your-super-secret-jwt-key-change-this
+COGNINEXUS_DATABASE_PASSWORD=changeme
+COGNINEXUS_REDIS_PASSWORD=
 EOF
 ```
 
@@ -109,7 +109,7 @@ make run-auth-service
 make docker-build
 
 # Load images to kind cluster
-kind load docker-image gpukubeai/auth-service:latest --name gpukubeai
+kind load docker-image cogninexus/auth-service:latest --name cogninexus
 
 # Deploy services
 make deploy
@@ -119,7 +119,7 @@ make deploy
 
 Port-forward the auth service:
 ```bash
-kubectl port-forward -n gpukubeai svc/auth-service 8080:8080
+kubectl port-forward -n cogninexus svc/auth-service 8080:8080
 ```
 
 Test the API:
@@ -203,13 +203,13 @@ Configuration is managed via `configs/config.yaml` and environment variables.
 
 Environment variables override configuration file values and follow the pattern:
 ```
-GPUKUBEAI_<SECTION>_<KEY>
+COGNINEXUS_<SECTION>_<KEY>
 ```
 
 Example:
 ```bash
-export GPUKUBEAI_SERVER_HTTP_PORT=9000
-export GPUKUBEAI_DATABASE_HOST=localhost
+export COGNINEXUS_SERVER_HTTP_PORT=9000
+export COGNINEXUS_DATABASE_HOST=localhost
 ```
 
 ## Troubleshooting
@@ -219,7 +219,7 @@ export GPUKUBEAI_DATABASE_HOST=localhost
 **Cluster not starting**:
 ```bash
 # Delete and recreate cluster
-kind delete cluster --name gpukubeai
+kind delete cluster --name cogninexus
 make dev-setup
 ```
 
@@ -228,10 +228,10 @@ make dev-setup
 **Cannot connect to PostgreSQL**:
 ```bash
 # Check PostgreSQL is running
-kubectl get pods -n gpukubeai -l app=postgres
+kubectl get pods -n cogninexus -l app=postgres
 
 # Check logs
-kubectl logs -n gpukubeai -l app=postgres
+kubectl logs -n cogninexus -l app=postgres
 
 # Verify port-forward
 lsof -i :5432
@@ -245,11 +245,11 @@ lsof -i :5432
 make run-auth-service
 
 # For Kubernetes deployment
-kubectl logs -n gpukubeai -l app=auth-service
+kubectl logs -n cogninexus -l app=auth-service
 ```
 
 **Common issues**:
-- Missing JWT secret: Set `GPUKUBEAI_AUTH_JWT_SECRET`
+- Missing JWT secret: Set `COGNINEXUS_AUTH_JWT_SECRET`
 - Database not ready: Ensure migrations are run
 - Port conflict: Change port in config or kill conflicting process
 
@@ -259,7 +259,7 @@ kubectl logs -n gpukubeai -l app=auth-service
 ```bash
 make dev-clean
 # or
-kind delete cluster --name gpukubeai
+kind delete cluster --name cogninexus
 ```
 
 ### Stop Local Services

@@ -1,0 +1,19 @@
+{{- if .Values.billingService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-billing-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: billing-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.billingService.service.type }}
+  ports:
+  - port: 8085
+    targetPort: http
+    name: http
+  selector:
+    app: billing-service
+    release: {{ .Release.Name }}
+{{- end }}

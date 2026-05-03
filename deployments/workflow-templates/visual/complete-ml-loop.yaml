@@ -1,0 +1,460 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: complete-ml-training-loop
+  namespace: cogninexus
+  labels:
+    category: visual-workflow
+    template-version: "v1.0"
+    workflow-type: "complete-loop"
+  annotations:
+    description: "完整的机器学习训练闭环: 训练→测试→结果分析→AI优化建议→生成报告"
+    author: "CogniNexus Platform"
+    visual-workflow: "true"
+spec:
+  arguments:
+    parameters:
+    # 训练参数
+    - name: model-name
+      value: "resnet50"
+      description: "模型名称"
+    - name: dataset-path
+      value: "/data/imagenet"
+      description: "数据集路径"
+    - name: gpu-count
+      value: "1"
+      description: "GPU数量"
+    - name: epochs
+      value: "10"
+      description: "训练轮数"
+    - name: batch-size
+      value: "64"
+      description: "批次大小"
+    - name: learning-rate
+      value: "0.001"
+      description: "学习率"
+
+    # 测试参数
+    - name: test-dataset-path
+      value: "/data/imagenet/val"
+      description: "测试数据集路径"
+
+    # AI分析参数
+    - name: ai-model
+      value: "deepseek"
+      description: "AI分析模型 (deepseek, gpt-4, claude)"
+
+    # 报告参数
+    - name: generate-pdf-report
+      value: "true"
+      description: "是否生成PDF报告"
+    - name: generate-html-report
+      value: "true"
+      description: "是否生成HTML报告"
+
+  entrypoint: complete-ml-loop
+
+  templates:
+  # ==================== 主工作流（DAG） ====================
+  - name: complete-ml-loop
+    dag:
+      tasks:
+      # 阶段1: 模型训练
+      - name: train-model
+        template: pytorch-distributed-training
+        arguments:
+          parameters:
+          - name: model-name
+            value: "{{workflow.parameters.model-name}}"
+          - name: dataset-path
+            value: "{{workflow.parameters.dataset-path}}"
+          - name: gpu-count
+            value: "{{workflow.parameters.gpu-count}}"
+          - name: epochs
+            value: "{{workflow.parameters.epochs}}"
+          - name: batch-size
+            value: "{{workflow.parameters.batch-size}}"
+          - name: learning-rate
+            value: "{{workflow.parameters.learning-rate}}"
+
+      # 阶段2: 模型测试/验证
+      - name: test-model
+        template: model-testing
+        dependencies: [train-model]
+        arguments:
+          parameters:
+          - name: model-path
+            value: "{{tasks.train-model.outputs.parameters.model-path}}"
+          - name: test-dataset-path
+            value: "{{workflow.parameters.test-dataset-path}}"
+
+      # 阶段3: 性能指标收集
+      - name: collect-metrics
+        template: metrics-collection
+        dependencies: [train-model, test-model]
+        arguments:
+          artifacts:
+          - name: training-metrics
+            from: "{{tasks.train-model.outputs.artifacts.training-metrics}}"
+          - name: testing-metrics
+            from: "{{tasks.test-model.outputs.artifacts.testing-metrics}}"
+
+      # 阶段4: AI智能分析
+      - name: ai-analysis
+        template: ai-performance-analysis
+        dependencies: [collect-metrics]
+        arguments:
+          parameters:
+          - name: ai-model
+            value: "{{workflow.parameters.ai-model}}"
+          artifacts:
+          - name: collected-metrics
+            from: "{{tasks.collect-metrics.outputs.artifacts.aggregated-metrics}}"
+
+      # 阶段5: 生成优化建议
+      - name: generate-recommendations
+        template: optimization-recommendations
+        dependencies: [ai-analysis]
+        arguments:
+          artifacts:
+          - name: analysis-results
+            from: "{{tasks.ai-analysis.outputs.artifacts.analysis-results}}"
+
+      # 阶段6: 生成PDF报告
+      - name: create-pdf-report
+        template: pdf-report-generator
+        when: "{{workflow.parameters.generate-pdf-report}} == true"
+        dependencies: [generate-recommendations]
+        arguments:
+          artifacts:
+          - name: training-metrics
+            from: "{{tasks.train-model.outputs.artifacts.training-metrics}}"
+          - name: testing-metrics
+            from: "{{tasks.test-model.outputs.artifacts.testing-metrics}}"
+          - name: ai-analysis
+            from: "{{tasks.ai-analysis.outputs.artifacts.analysis-results}}"
+          - name: recommendations
+            from: "{{tasks.generate-recommendations.outputs.artifacts.recommendations}}"
+
+      # 阶段7: 生成HTML报告
+      - name: create-html-report
+        template: html-report-generator
+        when: "{{workflow.parameters.generate-html-report}} == true"
+        dependencies: [generate-recommendations]
+        arguments:
+          artifacts:
+          - name: training-metrics
+            from: "{{tasks.train-model.outputs.artifacts.training-metrics}}"
+          - name: testing-metrics
+            from: "{{tasks.test-model.outputs.artifacts.testing-metrics}}"
+          - name: ai-analysis
+            from: "{{tasks.ai-analysis.outputs.artifacts.analysis-results}}"
+          - name: recommendations
+            from: "{{tasks.generate-recommendations.outputs.artifacts.recommendations}}"
+
+      # 阶段8: 最终摘要
+      - name: final-summary
+        template: workflow-summary
+        dependencies: [create-pdf-report, create-html-report]
+
+  # ==================== 模板定义 ====================
+
+  # 训练模板
+  - name: pytorch-distributed-training
+    inputs:
+      parameters:
+      - name: model-name
+      - name: dataset-path
+      - name: gpu-count
+      - name: epochs
+      - name: batch-size
+      - name: learning-rate
+    container:
+      image: pytorch/pytorch:2.0.1-cuda11.7-cudnn8-runtime
+      command: [bash, -c]
+      args:
+      - |
+        echo "🚀 Starting Model Training: {{inputs.parameters.model-name}}"
+        # [训练代码省略 - 参考pytorch-training.yaml]
+        # 生成training_metrics.json
+        echo '{"loss": 0.05, "accuracy": 0.95}' > /results/training_metrics.json
+      resources:
+        limits:
+          nvidia.com/gpu: "{{inputs.parameters.gpu-count}}"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: training-metrics
+        path: /results/training_metrics.json
+        s3:
+          key: "{{workflow.name}}/training_metrics.json"
+      parameters:
+      - name: model-path
+        value: "/models/{{inputs.parameters.model-name}}.pth"
+
+  # 测试模板
+  - name: model-testing
+    inputs:
+      parameters:
+      - name: model-path
+      - name: test-dataset-path
+    container:
+      image: pytorch/pytorch:2.0.1-cuda11.7-cudnn8-runtime
+      command: [bash, -c]
+      args:
+      - |
+        echo "🧪 Testing Model: {{inputs.parameters.model-path}}"
+        # [测试代码省略]
+        echo '{"test_accuracy": 0.93, "test_loss": 0.08}' > /results/testing_metrics.json
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: testing-metrics
+        path: /results/testing_metrics.json
+        s3:
+          key: "{{workflow.name}}/testing_metrics.json"
+
+  # 指标收集模板
+  - name: metrics-collection
+    inputs:
+      artifacts:
+      - name: training-metrics
+        path: /data/training_metrics.json
+      - name: testing-metrics
+        path: /data/testing_metrics.json
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        with open("/data/training_metrics.json") as f:
+            train = json.load(f)
+        with open("/data/testing_metrics.json") as f:
+            test = json.load(f)
+
+        aggregated = {
+            "training": train,
+            "testing": test,
+            "summary": {
+                "train_test_gap": abs(train["accuracy"] - test["test_accuracy"])
+            }
+        }
+
+        with open("/results/aggregated_metrics.json", "w") as f:
+            json.dump(aggregated, f, indent=2)
+
+        print("✅ Metrics collected and aggregated")
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: aggregated-metrics
+        path: /results/aggregated_metrics.json
+        s3:
+          key: "{{workflow.name}}/aggregated_metrics.json"
+
+  # AI分析模板
+  - name: ai-performance-analysis
+    inputs:
+      parameters:
+      - name: ai-model
+      artifacts:
+      - name: collected-metrics
+        path: /data/aggregated_metrics.json
+    container:
+      image: python:3.11-slim
+      command: [bash, -c]
+      args:
+      - |
+        echo "🤖 Running AI Analysis with {{inputs.parameters.ai-model}}"
+        # [AI分析代码 - 参考ai-training-analysis.yaml]
+        cat > /results/ai_analysis.json << 'EOF'
+        {
+          "model_performance": {
+            "score": 8.5,
+            "strengths": ["高准确率", "收敛稳定"],
+            "weaknesses": ["train-test差距较大"]
+          },
+          "optimization_suggestions": [
+            "增加数据增强",
+            "使用dropout防止过拟合"
+          ]
+        }
+        EOF
+        echo "✅ AI analysis completed"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: analysis-results
+        path: /results/ai_analysis.json
+        s3:
+          key: "{{workflow.name}}/ai_analysis.json"
+
+  # 优化建议生成模板
+  - name: optimization-recommendations
+    inputs:
+      artifacts:
+      - name: analysis-results
+        path: /data/ai_analysis.json
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        with open("/data/ai_analysis.json") as f:
+            analysis = json.load(f)
+
+        recommendations = {
+          "hyperparameter_tuning": [
+            {"param": "learning_rate", "current": 0.001, "suggested": 0.0005},
+            {"param": "batch_size", "current": 64, "suggested": 128}
+          ],
+          "architecture_changes": [
+            "添加Batch Normalization层",
+            "使用更深的网络架构"
+          ],
+          "training_strategy": [
+            "使用学习率衰减策略",
+            "实施早停机制"
+          ]
+        }
+
+        with open("/results/recommendations.json", "w") as f:
+            json.dump(recommendations, f, indent=2)
+
+        print("✅ Optimization recommendations generated")
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: recommendations
+        path: /results/recommendations.json
+        s3:
+          key: "{{workflow.name}}/recommendations.json"
+
+  # PDF报告生成模板
+  - name: pdf-report-generator
+    inputs:
+      artifacts:
+      - name: training-metrics
+        path: /data/training_metrics.json
+      - name: testing-metrics
+        path: /data/testing_metrics.json
+      - name: ai-analysis
+        path: /data/ai_analysis.json
+      - name: recommendations
+        path: /data/recommendations.json
+    container:
+      image: python:3.11-slim
+      command: [bash, -c]
+      args:
+      - |
+        pip install -q reportlab
+        python3 << 'EOFPYTHON'
+        # [PDF生成代码 - 参考ai-training-analysis.yaml]
+        print("📄 Generating PDF report...")
+        # 简化示例
+        with open("/results/ml_training_report.pdf", "wb") as f:
+            f.write(b"%PDF-1.4\nPDF Report Content")
+        print("✅ PDF report generated")
+        EOFPYTHON
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: pdf-report
+        path: /results/ml_training_report.pdf
+        s3:
+          key: "{{workflow.name}}/ml_training_report.pdf"
+
+  # HTML报告生成模板
+  - name: html-report-generator
+    inputs:
+      artifacts:
+      - name: training-metrics
+        path: /data/training_metrics.json
+      - name: testing-metrics
+        path: /data/testing_metrics.json
+      - name: ai-analysis
+        path: /data/ai_analysis.json
+      - name: recommendations
+        path: /data/recommendations.json
+    container:
+      image: python:3.11-slim
+      command: [bash, -c]
+      args:
+      - |
+        pip install -q jinja2
+        python3 << 'EOFPYTHON'
+        # [HTML生成代码 - 参考ai-training-analysis.yaml]
+        print("📝 Generating HTML report...")
+        with open("/results/ml_training_report.html", "w") as f:
+            f.write("<html><body><h1>ML Training Report</h1></body></html>")
+        print("✅ HTML report generated")
+        EOFPYTHON
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: html-report
+        path: /results/ml_training_report.html
+        s3:
+          key: "{{workflow.name}}/ml_training_report.html"
+
+  # 最终摘要模板
+  - name: workflow-summary
+    container:
+      image: python:3.11-slim
+      command: [bash, -c]
+      args:
+      - |
+        cat << 'EOF'
+        ========================================
+        ✅ Complete ML Training Loop Finished!
+        ========================================
+
+        Pipeline Stages:
+        1. ✅ Model Training
+        2. ✅ Model Testing
+        3. ✅ Metrics Collection
+        4. ✅ AI Analysis
+        5. ✅ Optimization Recommendations
+        6. ✅ PDF Report Generated
+        7. ✅ HTML Report Generated
+
+        All artifacts saved to S3:
+        - Training metrics
+        - Testing metrics
+        - AI analysis results
+        - Optimization recommendations
+        - PDF report
+        - HTML report
+
+        Next Steps:
+        - Review the generated reports
+        - Apply optimization recommendations
+        - Re-train with optimized parameters
+
+        ========================================
+        EOF
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 10Gi

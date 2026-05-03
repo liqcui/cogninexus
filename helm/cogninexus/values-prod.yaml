@@ -1,0 +1,271 @@
+# Production environment values for CogniNexus
+# Override default values.yaml with production-specific settings
+
+global:
+  environment: prod
+  imageRegistry: "registry.cogninexus.io/"
+  imagePullPolicy: IfNotPresent
+  storageClass: fast-ssd
+
+# Production-grade resource allocation
+apiGateway:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 60
+
+# Platform Service (Consolidated) - Production
+platformService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+
+# Deprecated services - disabled in production
+authService:
+  enabled: false
+
+tenantService:
+  enabled: false
+
+settingsService:
+  enabled: false
+
+gpuResourceService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi
+
+workflowService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi
+
+jobManagerService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi
+
+billingService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+monitorService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+
+schedulerService:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 1Gi
+    limits:
+      cpu: 4000m
+      memory: 2Gi
+
+tenantService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+dashboardService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+settingsService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+# PostgreSQL - HA cluster with multiple replicas
+postgresql:
+  enabled: true
+  replicaCount: 3
+  persistence:
+    enabled: true
+    size: 200Gi
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 4Gi
+    limits:
+      cpu: 4000m
+      memory: 8Gi
+  metrics:
+    enabled: true
+  backup:
+    enabled: true
+    schedule: "0 2 * * *"
+    retention: 30
+
+# Redis - cluster mode with persistence
+redis:
+  enabled: true
+  architecture: cluster
+  cluster:
+    nodes: 6
+  persistence:
+    enabled: true
+    size: 50Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  metrics:
+    enabled: true
+
+# Consul - 5 servers for production HA
+consul:
+  enabled: true
+  server:
+    replicas: 5
+    storage: 20Gi
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 2000m
+        memory: 1Gi
+  ui:
+    enabled: true
+  metrics:
+    enabled: true
+
+# Ingress with production TLS
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+  hosts:
+    - host: api.cogninexus.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: cogninexus-prod-tls
+      hosts:
+        - api.cogninexus.io
+
+# Monitoring - full stack
+prometheus:
+  enabled: true
+  retention: 90d
+  storage: 500Gi
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 4Gi
+    limits:
+      cpu: 4000m
+      memory: 8Gi
+
+grafana:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 50Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  replicas: 2
+
+# GPU support - full production setup
+gpu:
+  enabled: true
+  operator:
+    enabled: true
+    dcgmExporter:
+      enabled: true
+      serviceMonitor:
+        enabled: true
+  resourceLimits:
+    nvidia.com/gpu: 32
+  devicePlugin:
+    enabled: true
+    migStrategy: mixed
+
+# Security settings
+podSecurityPolicy:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+
+# Backup configuration
+backup:
+  enabled: true
+  schedule: "0 1 * * *"
+  retention: 90
+  destinations:
+    - type: s3
+      bucket: cogninexus-backups
+      region: us-west-2

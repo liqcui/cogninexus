@@ -1,0 +1,97 @@
+{
+  "dashboard": {
+    "title": "CogniNexus Workflow Analytics",
+    "tags": ["cogninexus", "workflow", "ai"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Workflow Submissions Rate",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "targets": [
+          {
+            "expr": "rate(cogninexus_workflow_submissions_total[5m])",
+            "legendFormat": "{{template}} - {{status}}"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Active Workflows",
+        "type": "stat",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+        "targets": [
+          {
+            "expr": "sum(cogninexus_active_workflows) by (template, phase)",
+            "legendFormat": "{{template}} ({{phase}})"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Workflow Duration (95th percentile)",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8},
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(cogninexus_workflow_duration_seconds_bucket[5m]))",
+            "legendFormat": "{{template}}"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "AI Analysis Duration",
+        "type": "heatmap",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+        "targets": [
+          {
+            "expr": "rate(cogninexus_ai_analysis_duration_seconds_bucket[5m])",
+            "format": "heatmap",
+            "legendFormat": "{{model}}"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "AI Analysis Cost (CNY/hour)",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+        "targets": [
+          {
+            "expr": "rate(cogninexus_ai_analysis_cost_total[1h])",
+            "legendFormat": "{{model}}"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Report Generation Time",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(cogninexus_report_generation_duration_seconds_bucket[5m]))",
+            "legendFormat": "{{format}}"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "GPU Hours Consumed",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24},
+        "targets": [
+          {
+            "expr": "rate(cogninexus_training_gpu_hours_total[1h])",
+            "legendFormat": "{{gpu_model}}"
+          }
+        ]
+      }
+    ],
+    "refresh": "30s",
+    "schemaVersion": 27,
+    "version": 1
+  }
+}

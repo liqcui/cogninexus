@@ -1,0 +1,556 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: long-running-stability-test
+  namespace: cogninexus
+  labels:
+    category: stability-test
+    test-type: long-running
+    template-version: "v1.0"
+  annotations:
+    description: "长时间运行稳定性测试 (7x24小时压测)"
+    author: "CogniNexus Platform"
+spec:
+  arguments:
+    parameters:
+    - name: test-duration-hours
+      value: "24"
+      description: "测试持续时间（小时）"
+    - name: workload-type
+      value: "mixed"
+      description: "负载类型 (cpu, gpu, mixed)"
+    - name: checkpoint-interval-minutes
+      value: "60"
+      description: "检查点间隔（分钟）"
+    - name: alert-threshold-failures
+      value: "5"
+      description: "告警阈值（连续失败次数）"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: start-monitoring
+        template: setup-monitoring
+      - name: run-stability-test
+        template: stability-runner
+        dependencies: [start-monitoring]
+      - name: collect-metrics
+        template: metrics-collection
+        dependencies: [run-stability-test]
+      - name: analyze-stability
+        template: stability-analysis
+        dependencies: [collect-metrics]
+
+  # ==================== 设置监控 ====================
+  - name: setup-monitoring
+    metadata:
+      annotations:
+        description: "初始化监控和日志收集"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        from datetime import datetime, timedelta
+
+        monitoring_config = {
+          "start_time": datetime.now().isoformat(),
+          "end_time": (datetime.now() + timedelta(hours={{workflow.parameters.test-duration-hours}})).isoformat(),
+          "duration_hours": {{workflow.parameters.test-duration-hours}},
+          "checkpoint_interval_minutes": {{workflow.parameters.checkpoint-interval-minutes}},
+          "workload_type": "{{workflow.parameters.workload-type}}",
+          "metrics_to_track": [
+            "cpu_utilization",
+            "memory_usage",
+            "gpu_utilization",
+            "gpu_temperature",
+            "gpu_power",
+            "disk_io",
+            "network_io",
+            "error_count",
+            "restart_count"
+          ]
+        }
+
+        with open("/monitoring/config.json", "w") as f:
+          json.dump(monitoring_config, f, indent=2)
+
+        print("✅ Monitoring configuration initialized")
+        print(json.dumps(monitoring_config, indent=2))
+      volumeMounts:
+      - name: monitoring
+        mountPath: /monitoring
+    outputs:
+      artifacts:
+      - name: monitoring-config
+        path: /monitoring/config.json
+        s3:
+          key: "{{workflow.name}}/monitoring_config.json"
+
+  # ==================== 稳定性测试运行器 ====================
+  - name: stability-runner
+    metadata:
+      annotations:
+        description: "执行长时间稳定性测试"
+    inputs:
+      artifacts:
+      - name: monitoring-config
+        path: /monitoring/config.json
+        s3:
+          key: "{{workflow.name}}/monitoring_config.json"
+    container:
+      image: nvidia/cuda:11.8.0-devel-ubuntu22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🔄 Starting Long-Running Stability Test"
+
+        # 安装依赖
+        apt-get update -qq
+        apt-get install -y -qq python3 python3-pip stress-ng jq bc sysstat nvidia-utils-525
+
+        pip3 install -q psutil GPUtil
+
+        DURATION_HOURS={{workflow.parameters.test-duration-hours}}
+        CHECKPOINT_INTERVAL={{workflow.parameters.checkpoint-interval-minutes}}
+        WORKLOAD_TYPE="{{workflow.parameters.workload-type}}"
+        END_TIME=$(($(date +%s) + DURATION_HOURS * 3600))
+
+        echo "Test will run for ${DURATION_HOURS} hours"
+        echo "Workload type: ${WORKLOAD_TYPE}"
+
+        # 创建监控脚本
+        cat > /tmp/monitor.py << 'EOFPYTHON'
+        import time
+        import json
+        import psutil
+        import subprocess
+        from datetime import datetime
+
+        def get_gpu_metrics():
+            try:
+                import GPUtil
+                gpus = GPUtil.getGPUs()
+                if gpus:
+                    gpu = gpus[0]
+                    return {
+                        "utilization": gpu.load * 100,
+                        "memory_used_mb": gpu.memoryUsed,
+                        "temperature": gpu.temperature
+                    }
+            except:
+                pass
+            return None
+
+        def collect_metrics():
+            metrics = {
+                "timestamp": datetime.now().isoformat(),
+                "cpu_percent": psutil.cpu_percent(interval=1),
+                "memory_percent": psutil.virtual_memory().percent,
+                "disk_io": psutil.disk_io_counters()._asdict() if psutil.disk_io_counters() else {},
+                "network_io": psutil.net_io_counters()._asdict() if psutil.net_io_counters() else {},
+            }
+
+            gpu_metrics = get_gpu_metrics()
+            if gpu_metrics:
+                metrics["gpu"] = gpu_metrics
+
+            return metrics
+
+        # 主监控循环
+        checkpoints = []
+        iteration = 0
+
+        while True:
+            metrics = collect_metrics()
+            metrics["iteration"] = iteration
+
+            checkpoints.append(metrics)
+
+            # 每100次迭代保存
+            if len(checkpoints) >= 100:
+                with open(f"/monitoring/checkpoint_{iteration}.json", "w") as f:
+                    json.dump(checkpoints, f)
+                checkpoints = []
+
+            time.sleep(10)  # 每10秒采集一次
+            iteration += 1
+        EOFPYTHON
+
+        # 启动监控
+        python3 /tmp/monitor.py > /monitoring/monitor.log 2>&1 &
+        MONITOR_PID=$!
+
+        # 创建压测脚本
+        python3 << 'EOFPYTHON'
+        import time
+        import random
+        import subprocess
+        import json
+        from datetime import datetime
+
+        DURATION_HOURS = {{workflow.parameters.test-duration-hours}}
+        WORKLOAD_TYPE = "{{workflow.parameters.workload-type}}"
+        CHECKPOINT_INTERVAL = {{workflow.parameters.checkpoint-interval-minutes}}
+
+        start_time = time.time()
+        end_time = start_time + DURATION_HOURS * 3600
+
+        checkpoint_count = 0
+        error_count = 0
+        iteration = 0
+
+        test_log = []
+
+        print(f"Starting {WORKLOAD_TYPE} workload for {DURATION_HOURS} hours...")
+
+        while time.time() < end_time:
+            iteration += 1
+            checkpoint_time = time.time()
+
+            try:
+                # CPU负载
+                if WORKLOAD_TYPE in ["cpu", "mixed"]:
+                    print(f"  [{iteration}] Running CPU stress...")
+                    result = subprocess.run(
+                        ["stress-ng", "--cpu", "4", "--timeout", "60s", "--metrics-brief"],
+                        capture_output=True,
+                        text=True,
+                        timeout=70
+                    )
+
+                # GPU负载
+                if WORKLOAD_TYPE in ["gpu", "mixed"]:
+                    print(f"  [{iteration}] Running GPU stress...")
+                    # 简单CUDA kernel
+                    subprocess.run(
+                        ["nvidia-smi", "dmon", "-c", "6"],
+                        capture_output=True,
+                        timeout=10
+                    )
+
+                # 记录检查点
+                if time.time() - checkpoint_time >= CHECKPOINT_INTERVAL * 60:
+                    checkpoint_count += 1
+
+                    checkpoint = {
+                        "checkpoint_id": checkpoint_count,
+                        "iteration": iteration,
+                        "timestamp": datetime.now().isoformat(),
+                        "elapsed_hours": (time.time() - start_time) / 3600,
+                        "error_count": error_count,
+                        "status": "HEALTHY"
+                    }
+
+                    test_log.append(checkpoint)
+
+                    with open("/monitoring/checkpoint_latest.json", "w") as f:
+                        json.dump(checkpoint, f, indent=2)
+
+                    print(f"  ✅ Checkpoint {checkpoint_count}: {checkpoint['elapsed_hours']:.2f}h elapsed, {error_count} errors")
+
+                    checkpoint_time = time.time()
+
+                # 短暂休息
+                time.sleep(5)
+
+            except Exception as e:
+                error_count += 1
+                print(f"  ❌ Error in iteration {iteration}: {e}")
+
+                if error_count >= {{workflow.parameters.alert-threshold-failures}}:
+                    print(f"  🚨 ALERT: {error_count} consecutive failures!")
+
+        # 保存最终日志
+        final_report = {
+            "total_iterations": iteration,
+            "total_errors": error_count,
+            "total_checkpoints": checkpoint_count,
+            "duration_hours": (time.time() - start_time) / 3600,
+            "workload_type": WORKLOAD_TYPE,
+            "test_log": test_log,
+            "status": "COMPLETED" if error_count < 10 else "COMPLETED_WITH_ERRORS"
+        }
+
+        with open("/monitoring/stability_test_log.json", "w") as f:
+            json.dump(final_report, f, indent=2)
+
+        print("=" * 60)
+        print("✅ Stability Test Completed")
+        print(f"  Total Iterations: {iteration}")
+        print(f"  Total Errors: {error_count}")
+        print(f"  Total Checkpoints: {checkpoint_count}")
+        print(f"  Duration: {final_report['duration_hours']:.2f} hours")
+        print("=" * 60)
+        EOFPYTHON
+
+        # 停止监控
+        kill $MONITOR_PID || true
+
+        echo "✅ Stability test finished"
+      resources:
+        requests:
+          cpu: "4"
+          memory: "8Gi"
+        limits:
+          cpu: "8"
+          memory: "16Gi"
+          nvidia.com/gpu: "{{workflow.parameters.workload-type == 'cpu' && '0' || '1'}}"
+      volumeMounts:
+      - name: monitoring
+        mountPath: /monitoring
+    outputs:
+      artifacts:
+      - name: test-log
+        path: /monitoring/stability_test_log.json
+        s3:
+          key: "{{workflow.name}}/stability_test_log.json"
+
+  # ==================== 指标收集 ====================
+  - name: metrics-collection
+    metadata:
+      annotations:
+        description: "收集并聚合监控指标"
+    inputs:
+      artifacts:
+      - name: test-log
+        path: /monitoring/stability_test_log.json
+        s3:
+          key: "{{workflow.name}}/stability_test_log.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        import glob
+        from datetime import datetime
+
+        # 加载测试日志
+        with open("/monitoring/stability_test_log.json") as f:
+            test_log = json.load(f)
+
+        # 聚合检查点数据
+        checkpoint_files = glob.glob("/monitoring/checkpoint_*.json")
+        all_metrics = []
+
+        for cp_file in checkpoint_files:
+            try:
+                with open(cp_file) as f:
+                    metrics = json.load(f)
+                    if isinstance(metrics, list):
+                        all_metrics.extend(metrics)
+                    else:
+                        all_metrics.append(metrics)
+            except:
+                pass
+
+        # 统计分析
+        if all_metrics:
+            cpu_usage = [m.get("cpu_percent", 0) for m in all_metrics]
+            memory_usage = [m.get("memory_percent", 0) for m in all_metrics]
+
+            gpu_usage = []
+            gpu_temps = []
+            for m in all_metrics:
+                if "gpu" in m:
+                    gpu_usage.append(m["gpu"].get("utilization", 0))
+                    gpu_temps.append(m["gpu"].get("temperature", 0))
+
+            aggregated_metrics = {
+                "cpu_utilization": {
+                    "mean": sum(cpu_usage) / len(cpu_usage) if cpu_usage else 0,
+                    "max": max(cpu_usage) if cpu_usage else 0,
+                    "min": min(cpu_usage) if cpu_usage else 0
+                },
+                "memory_utilization": {
+                    "mean": sum(memory_usage) / len(memory_usage) if memory_usage else 0,
+                    "max": max(memory_usage) if memory_usage else 0
+                },
+                "gpu_utilization": {
+                    "mean": sum(gpu_usage) / len(gpu_usage) if gpu_usage else 0,
+                    "max": max(gpu_usage) if gpu_usage else 0
+                } if gpu_usage else None,
+                "gpu_temperature": {
+                    "mean": sum(gpu_temps) / len(gpu_temps) if gpu_temps else 0,
+                    "max": max(gpu_temps) if gpu_temps else 0
+                } if gpu_temps else None
+            }
+        else:
+            aggregated_metrics = {}
+
+        metrics_summary = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "test_summary": test_log,
+            "metrics": aggregated_metrics,
+            "total_data_points": len(all_metrics)
+        }
+
+        with open("/monitoring/metrics_summary.json", "w") as f:
+            json.dump(metrics_summary, f, indent=2)
+
+        print("✅ Metrics collection completed")
+        print(f"Total data points: {len(all_metrics)}")
+      volumeMounts:
+      - name: monitoring
+        mountPath: /monitoring
+    outputs:
+      artifacts:
+      - name: metrics-summary
+        path: /monitoring/metrics_summary.json
+        s3:
+          key: "{{workflow.name}}/metrics_summary.json"
+
+  # ==================== 稳定性分析 ====================
+  - name: stability-analysis
+    metadata:
+      annotations:
+        description: "分析稳定性测试结果"
+    inputs:
+      artifacts:
+      - name: metrics-summary
+        path: /monitoring/metrics_summary.json
+        s3:
+          key: "{{workflow.name}}/metrics_summary.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        from datetime import datetime
+
+        with open("/monitoring/metrics_summary.json") as f:
+            data = json.load(f)
+
+        test_summary = data["test_summary"]
+        metrics = data.get("metrics", {})
+
+        analysis = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "stability_score": 0,
+            "issues": [],
+            "recommendations": [],
+            "status": "UNKNOWN"
+        }
+
+        # 计算稳定性得分
+        total_iterations = test_summary.get("total_iterations", 0)
+        total_errors = test_summary.get("total_errors", 0)
+
+        if total_iterations > 0:
+            error_rate = total_errors / total_iterations
+            stability_score = max(0, (1 - error_rate * 10) * 100)
+            analysis["stability_score"] = stability_score
+
+            # 判断稳定性等级
+            if stability_score >= 95:
+                analysis["status"] = "EXCELLENT"
+            elif stability_score >= 85:
+                analysis["status"] = "GOOD"
+            elif stability_score >= 70:
+                analysis["status"] = "ACCEPTABLE"
+            else:
+                analysis["status"] = "POOR"
+
+        # 检测问题
+        if total_errors > 0:
+            analysis["issues"].append(f"测试期间发生{total_errors}次错误")
+
+        if metrics.get("cpu_utilization"):
+            cpu_max = metrics["cpu_utilization"]["max"]
+            if cpu_max > 95:
+                analysis["issues"].append(f"CPU使用率峰值达到{cpu_max:.1f}%，可能存在性能瓶颈")
+
+        if metrics.get("memory_utilization"):
+            mem_max = metrics["memory_utilization"]["max"]
+            if mem_max > 90:
+                analysis["issues"].append(f"内存使用率峰值达到{mem_max:.1f}%，可能存在内存泄漏")
+
+        if metrics.get("gpu_temperature"):
+            gpu_temp_max = metrics["gpu_temperature"]["max"]
+            if gpu_temp_max > 85:
+                analysis["issues"].append(f"GPU温度峰值达到{gpu_temp_max:.0f}°C，散热不足")
+
+        # 生成建议
+        if total_errors > 10:
+            analysis["recommendations"].append("错误率较高，建议检查系统日志定位根因")
+
+        if metrics.get("cpu_utilization", {}).get("max", 0) > 95:
+            analysis["recommendations"].append("CPU使用率过高，建议增加CPU核心数或优化代码")
+
+        if metrics.get("memory_utilization", {}).get("max", 0) > 90:
+            analysis["recommendations"].append("内存使用接近上限，建议检查是否存在内存泄漏或增加内存容量")
+
+        if metrics.get("gpu_temperature", {}).get("max", 0) > 85:
+            analysis["recommendations"].append("GPU温度过高，建议改善机房散热或降低负载")
+
+        if not analysis["issues"]:
+            analysis["recommendations"].append("系统稳定性良好，可以投入生产使用")
+
+        # 详细报告
+        analysis["detailed_report"] = {
+            "test_duration_hours": test_summary.get("duration_hours", 0),
+            "total_iterations": total_iterations,
+            "total_errors": total_errors,
+            "error_rate_percent": (error_rate * 100) if total_iterations > 0 else 0,
+            "workload_type": test_summary.get("workload_type", "unknown"),
+            "resource_utilization": metrics
+        }
+
+        with open("/monitoring/stability_analysis.json", "w") as f:
+            json.dump(analysis, f, indent=2)
+
+        print("=" * 60)
+        print("📊 Stability Analysis Report")
+        print("=" * 60)
+        print(f"Status: {analysis['status']}")
+        print(f"Stability Score: {analysis['stability_score']:.2f}/100")
+        print(f"Duration: {analysis['detailed_report']['test_duration_hours']:.2f} hours")
+        print(f"Total Iterations: {total_iterations}")
+        print(f"Total Errors: {total_errors}")
+        print()
+        if analysis["issues"]:
+            print("⚠️  Issues Detected:")
+            for i, issue in enumerate(analysis["issues"], 1):
+                print(f"  {i}. {issue}")
+            print()
+        if analysis["recommendations"]:
+            print("💡 Recommendations:")
+            for i, rec in enumerate(analysis["recommendations"], 1):
+                print(f"  {i}. {rec}")
+        print("=" * 60)
+      volumeMounts:
+      - name: monitoring
+        mountPath: /monitoring
+    outputs:
+      artifacts:
+      - name: stability-analysis
+        path: /monitoring/stability_analysis.json
+        s3:
+          key: "{{workflow.name}}/stability_analysis.json"
+      parameters:
+      - name: stability_score
+        valueFrom:
+          path: /monitoring/stability_analysis.json
+          jsonPath: '{.stability_score}'
+      - name: status
+        valueFrom:
+          path: /monitoring/stability_analysis.json
+          jsonPath: '{.status}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: monitoring
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 10Gi

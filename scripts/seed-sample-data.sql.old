@@ -1,0 +1,124 @@
+-- Sample data for CogniNexus development and testing
+-- This script creates sample tenants, users, GPU pools, workflows, and jobs
+
+-- Clear existing sample data (keeps system data)
+DELETE FROM workflows WHERE tenant_id IN (
+    SELECT id FROM tenants WHERE id::text LIKE '00000000%'
+);
+DELETE FROM jobs WHERE tenant_id IN (
+    SELECT id FROM tenants WHERE id::text LIKE '00000000%'
+);
+DELETE FROM workflow_templates WHERE tenant_id IN (
+    SELECT id FROM tenants WHERE id::text LIKE '00000000%'
+);
+DELETE FROM gpu_pools WHERE tenant_id IN (
+    SELECT id FROM tenants WHERE id::text LIKE '00000000%'
+);
+DELETE FROM user_roles WHERE user_id IN (
+    SELECT id FROM users WHERE id::text LIKE '10000000%'
+);
+DELETE FROM users WHERE id::text LIKE '10000000%';
+DELETE FROM tenants WHERE id::text LIKE '00000000%';
+
+-- Insert sample tenants
+-- IMPORTANT: Keep '00000000-0000-0000-0000-000000000001' for development mode default tenant
+INSERT INTO tenants (id, name, contact_email, gpu_quota, storage_quota_gb, status, metadata) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'Demo Company', 'admin@demo.com', 100, 1000, 'active', '{"industry": "AI Research", "size": "large"}'),
+    ('00000000-0000-0000-0000-000000000002', 'Startup Inc', 'contact@startup.io', 20, 200, 'active', '{"industry": "SaaS", "size": "small"}'),
+    ('00000000-0000-0000-0000-000000000003', 'Enterprise Corp', 'it@enterprise.com', 500, 5000, 'active', '{"industry": "Finance", "size": "enterprise"}');
+
+-- Insert sample users (password: demo123 - bcrypt hash with cost 12)
+-- Hash generated with: bcrypt.GenerateFromPassword([]byte("demo123"), 12)
+-- IMPORTANT: Keep '10000000-0000-0000-0000-000000000001' for development mode default user (see helpers.go)
+INSERT INTO users (id, username, email, password_hash, tenant_id, status, metadata) VALUES
+    ('10000000-0000-0000-0000-000000000001', 'default-dev-user', 'default-dev@localhost', '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU.xQ5Kw6jEu', '00000000-0000-0000-0000-000000000001', 'active', '{"role": "Administrator", "note": "Default user for development mode"}'),
+    ('10000000-0000-0000-0000-000000000002', 'researcher1', 'researcher@demo.com', '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU.xQ5Kw6jEu', '00000000-0000-0000-0000-000000000001', 'active', '{"role": "ML Researcher"}'),
+    ('10000000-0000-0000-0000-000000000003', 'developer1', 'dev@startup.io', '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU.xQ5Kw6jEu', '00000000-0000-0000-0000-000000000002', 'active', '{"role": "Developer"}'),
+    ('10000000-0000-0000-0000-000000000004', 'ops', 'ops@enterprise.com', '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU.xQ5Kw6jEu', '00000000-0000-0000-0000-000000000003', 'active', '{"role": "Operations"}');
+
+-- Assign system roles (already created by migration)
+INSERT INTO user_roles (user_id, role_id)
+SELECT '10000000-0000-0000-0000-000000000001'::uuid, id FROM roles WHERE name = 'admin' AND is_system = true
+UNION ALL
+SELECT '10000000-0000-0000-0000-000000000002'::uuid, id FROM roles WHERE name = 'user' AND is_system = true
+UNION ALL
+SELECT '10000000-0000-0000-0000-000000000003'::uuid, id FROM roles WHERE name = 'user' AND is_system = true
+UNION ALL
+SELECT '10000000-0000-0000-0000-000000000004'::uuid, id FROM roles WHERE name = 'operator' AND is_system = true;
+
+-- Insert sample GPU pools (matching actual schema: gpu_ids, total_gpus, allocated_gpus, priority, labels)
+INSERT INTO gpu_pools (id, name, tenant_id, gpu_ids, total_gpus, allocated_gpus, priority, labels) VALUES
+    ('20000000-0000-0000-0000-000000000001', 'ML Training Pool', '00000000-0000-0000-0000-000000000001',
+     '["gpu-001", "gpu-002", "gpu-003", "gpu-004", "gpu-005", "gpu-006", "gpu-007", "gpu-008"]'::jsonb,
+     8, 3, 10, '{"type": "NVIDIA-A100-80GB", "location": "us-west-2", "purpose": "training"}'::jsonb),
+    ('20000000-0000-0000-0000-000000000002', 'Inference Pool', '00000000-0000-0000-0000-000000000001',
+     '["gpu-101", "gpu-102", "gpu-103", "gpu-104"]'::jsonb,
+     4, 1, 5, '{"type": "NVIDIA-T4", "location": "us-west-2", "purpose": "inference"}'::jsonb),
+    ('20000000-0000-0000-0000-000000000003', 'Dev Pool', '00000000-0000-0000-0000-000000000002',
+     '["gpu-201", "gpu-202"]'::jsonb,
+     2, 0, 3, '{"type": "NVIDIA-V100", "location": "us-east-1", "purpose": "development"}'::jsonb);
+
+-- Insert sample workflow templates (matching actual schema: spec, created_by instead of category/definition/etc)
+INSERT INTO workflow_templates (id, name, tenant_id, description, spec, is_public, created_by) VALUES
+    ('30000000-0000-0000-0000-000000000001', 'PyTorch Training', '00000000-0000-0000-0000-000000000001', 'Standard PyTorch model training workflow',
+     '{"apiVersion":"argoproj.io/v1alpha1","kind":"Workflow","metadata":{"generateName":"pytorch-training-"},"spec":{"entrypoint":"train","templates":[{"name":"train","container":{"image":"pytorch/pytorch:2.0.1-cuda11.8-cudnn8-runtime","command":["python"],"args":["train.py","--epochs","10"]}}]}}'::jsonb,
+     true, '10000000-0000-0000-0000-000000000002'),
+    ('30000000-0000-0000-0000-000000000002', 'TensorFlow Pipeline', '00000000-0000-0000-0000-000000000001', 'End-to-end TensorFlow training pipeline',
+     '{"apiVersion":"argoproj.io/v1alpha1","kind":"Workflow","metadata":{"generateName":"tf-pipeline-"},"spec":{"entrypoint":"main","templates":[{"name":"main","steps":[[{"name":"preprocess","template":"preprocess"}],[{"name":"train","template":"train"}],[{"name":"evaluate","template":"evaluate"}]]}]}}'::jsonb,
+     true, '10000000-0000-0000-0000-000000000002'),
+    ('30000000-0000-0000-0000-000000000003', 'Data Processing', '00000000-0000-0000-0000-000000000002', 'Distributed data preprocessing workflow',
+     '{"apiVersion":"argoproj.io/v1alpha1","kind":"Workflow","metadata":{"generateName":"data-proc-"},"spec":{"entrypoint":"process","templates":[{"name":"process","container":{"image":"apache/spark:3.5.0","command":["spark-submit","process.py"]}}]}}'::jsonb,
+     false, '10000000-0000-0000-0000-000000000003');
+
+-- Insert sample workflows (matching actual schema: name, tenant_id, user_id, argo_workflow_name, argo_namespace, status, spec, started_at, completed_at)
+INSERT INTO workflows (id, name, tenant_id, user_id, argo_workflow_name, argo_namespace, status, spec, started_at, completed_at) VALUES
+    ('40000000-0000-0000-0000-000000000001', 'PyTorch Training Run 1', '00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002',
+     'pytorch-training-abc123', 'argo', 'succeeded',
+     '{"epochs": 50, "batch_size": 64, "model": "resnet50"}'::jsonb,
+     NOW() - INTERVAL '2 hours', NOW() - INTERVAL '1 hour'),
+    ('40000000-0000-0000-0000-000000000002', 'PyTorch Training Run 2', '00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002',
+     'pytorch-training-def456', 'argo', 'running',
+     '{"epochs": 100, "batch_size": 32, "model": "vit-large"}'::jsonb,
+     NOW() - INTERVAL '30 minutes', NULL),
+    ('40000000-0000-0000-0000-000000000003', 'TensorFlow Pipeline', '00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002',
+     'tf-pipeline-xyz789', 'argo', 'failed',
+     '{"dataset": "imagenet", "model_type": "efficientnet"}'::jsonb,
+     NOW() - INTERVAL '3 hours', NOW() - INTERVAL '2 hours 30 minutes');
+
+-- Insert sample jobs (matching actual schema with migration 007: cpu_cores, memory_gb added)
+INSERT INTO jobs (id, name, tenant_id, user_id, type, image, command, gpu_count, gpu_memory_gb, cpu_cores, memory_gb, priority, status, pod_name, namespace, started_at, completed_at, spec, result) VALUES
+    ('50000000-0000-0000-0000-000000000001', 'BERT Fine-tuning', '00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002',
+     'training', 'huggingface/transformers:4.30.0', '["python", "train.py", "--model", "bert-base"]'::jsonb, 2, 80, 16, 64, 5, 'running',
+     'bert-finetune-abc123', 'ml-training', NOW() - INTERVAL '1 hour', NULL,
+     '{"framework": "pytorch", "task": "nlp"}'::jsonb, NULL),
+    ('50000000-0000-0000-0000-000000000002', 'ResNet Inference', '00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002',
+     'inference', 'nvcr.io/nvidia/pytorch:23.05-py3', '["python", "inference.py"]'::jsonb, 1, 16, 4, 16, 3, 'succeeded',
+     'resnet-inference-def456', 'inference', NOW() - INTERVAL '4 hours', NOW() - INTERVAL '3 hours 30 minutes',
+     '{}'::jsonb, '{"throughput": "1000 req/s", "latency_ms": 50}'::jsonb),
+    ('50000000-0000-0000-0000-000000000003', 'Data Pipeline', '00000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000003',
+     'batch', 'apache/spark:3.5.0', '["spark-submit", "pipeline.py"]'::jsonb, 1, 32, 8, 32, 2, 'pending',
+     NULL, NULL, NULL, NULL,
+     '{"data_size_gb": 500}'::jsonb, NULL);
+
+-- Print summary
+DO $$
+BEGIN
+    RAISE NOTICE '';
+    RAISE NOTICE '============================================';
+    RAISE NOTICE 'Sample Data Seeded Successfully!';
+    RAISE NOTICE '============================================';
+    RAISE NOTICE '';
+    RAISE NOTICE 'Tenants created: %', (SELECT COUNT(*) FROM tenants);
+    RAISE NOTICE 'Users created: %', (SELECT COUNT(*) FROM users);
+    RAISE NOTICE 'GPU Pools created: %', (SELECT COUNT(*) FROM gpu_pools);
+    RAISE NOTICE 'Workflow Templates: %', (SELECT COUNT(*) FROM workflow_templates);
+    RAISE NOTICE 'Workflows: %', (SELECT COUNT(*) FROM workflows);
+    RAISE NOTICE 'Jobs created: %', (SELECT COUNT(*) FROM jobs);
+    RAISE NOTICE '';
+    RAISE NOTICE 'Login credentials (all passwords: demo123):';
+    RAISE NOTICE '  - admin@demo.com (Administrator)';
+    RAISE NOTICE '  - researcher@demo.com (ML Researcher)';
+    RAISE NOTICE '  - dev@startup.io (Developer)';
+    RAISE NOTICE '  - ops@enterprise.com (Operations)';
+    RAISE NOTICE '';
+END $$;

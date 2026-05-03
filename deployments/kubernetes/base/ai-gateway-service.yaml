@@ -53,50 +53,50 @@ spec:
           value: "8081"
         - name: GIN_MODE
           value: "release"
-        - name: GPUKUBEAI_LOG_LEVEL
+        - name: COGNINEXUS_LOG_LEVEL
           value: "info"
-        - name: GPUKUBEAI_LOG_FORMAT
+        - name: COGNINEXUS_LOG_FORMAT
           value: "json"
-        - name: GPUKUBEAI_JWT_SECRET
+        - name: COGNINEXUS_JWT_SECRET
           valueFrom:
             secretKeyRef:
               name: cogninexus-jwt-secret
               key: jwt-secret
         # LLM Provider Configuration
-        - name: GPUKUBEAI_LLM_PROVIDER
+        - name: COGNINEXUS_LLM_PROVIDER
           value: "openai"  # or "anthropic", "local-vllm"
-        - name: GPUKUBEAI_OPENAI_API_KEY
+        - name: COGNINEXUS_OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
               name: llm-credentials
               key: openai-api-key
               optional: true
-        - name: GPUKUBEAI_ANTHROPIC_API_KEY
+        - name: COGNINEXUS_ANTHROPIC_API_KEY
           valueFrom:
             secretKeyRef:
               name: llm-credentials
               key: anthropic-api-key
               optional: true
-        - name: GPUKUBEAI_LLM_MODEL
+        - name: COGNINEXUS_LLM_MODEL
           value: "gpt-4"
-        - name: GPUKUBEAI_LLM_TEMPERATURE
+        - name: COGNINEXUS_LLM_TEMPERATURE
           value: "0.3"
-        - name: GPUKUBEAI_LLM_MAX_TOKENS
+        - name: COGNINEXUS_LLM_MAX_TOKENS
           value: "2000"
         # Cache Configuration (Redis)
-        - name: GPUKUBEAI_CACHE_ENABLED
+        - name: COGNINEXUS_CACHE_ENABLED
           value: "true"
-        - name: GPUKUBEAI_REDIS_HOST
+        - name: COGNINEXUS_REDIS_HOST
           value: "redis.cogninexus.svc.cluster.local"
-        - name: GPUKUBEAI_REDIS_PORT
+        - name: COGNINEXUS_REDIS_PORT
           value: "6379"
-        - name: GPUKUBEAI_REDIS_PASSWORD
+        - name: COGNINEXUS_REDIS_PASSWORD
           valueFrom:
             secretKeyRef:
               name: redis-password
               key: password
               optional: true
-        - name: GPUKUBEAI_CACHE_TTL
+        - name: COGNINEXUS_CACHE_TTL
           value: "3600"  # 1 hour
         resources:
           requests:

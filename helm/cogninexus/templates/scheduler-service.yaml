@@ -1,0 +1,19 @@
+{{- if .Values.schedulerService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-scheduler-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: scheduler-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.schedulerService.service.type }}
+  ports:
+  - port: 8087
+    targetPort: http
+    name: http
+  selector:
+    app: scheduler-service
+    release: {{ .Release.Name }}
+{{- end }}

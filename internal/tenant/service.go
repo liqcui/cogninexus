@@ -33,13 +33,9 @@ func (s *Service) CreateTenant(ctx context.Context, req *CreateTenantRequest) (*
 
 	tenant := &Tenant{
 		Name:           req.Name,
-		DisplayName:    req.DisplayName,
-		Description:    req.Description,
 		ContactEmail:   req.ContactEmail,
-		ContactPhone:   req.ContactPhone,
 		GPUQuota:       req.GPUQuota,
 		StorageQuotaGB: req.StorageQuotaGB,
-		UserLimit:      req.UserLimit,
 	}
 
 	if err := s.repo.CreateTenant(ctx, tenant); err != nil {
@@ -86,11 +82,9 @@ func (s *Service) CreateUser(ctx context.Context, tenantID string, req *CreateUs
 	}
 
 	user := &User{
-		TenantID:    tenantID,
-		Username:    req.Username,
-		Email:       req.Email,
-		FullName:    req.FullName,
-		PhoneNumber: req.PhoneNumber,
+		TenantID: tenantID,
+		Username: req.Username,
+		Email:    req.Email,
 	}
 
 	if err := s.repo.CreateUser(ctx, user, string(passwordHash)); err != nil {
@@ -238,7 +232,6 @@ func (s *Service) AcceptInvitation(ctx context.Context, req *AcceptInvitationReq
 		Username: req.Username,
 		Email:    invitation.Email,
 		Password: req.Password,
-		FullName: req.FullName,
 		RoleIDs:  []string{invitation.RoleID},
 	}
 

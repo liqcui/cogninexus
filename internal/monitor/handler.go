@@ -27,6 +27,9 @@ func NewHandler(service *Service) *Handler {
 
 // RegisterRoutes registers monitoring routes
 func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
+	// Stats endpoint (Dashboard API compatibility)
+	r.GET("/stats", h.GetStats)
+
 	// Metrics endpoints
 	metrics := r.Group("/metrics")
 	{
@@ -36,15 +39,19 @@ func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
 		metrics.GET("/service/:name", h.GetServiceMetrics)
 	}
 
-	// Alert rules endpoints
+	// Alert rules endpoints (unified from monitoring service)
 	rules := r.Group("/alert-rules")
 	{
 		rules.POST("", h.CreateAlertRule)
 		rules.GET("", h.ListAlertRules)
 		rules.GET("/:id", h.GetAlertRule)
+		rules.PUT("/:id", h.UpdateAlertRule)
 		rules.PATCH("/:id", h.UpdateAlertRule)
 		rules.DELETE("/:id", h.DeleteAlertRule)
 	}
+
+	// Alert history endpoints (from monitoring service)
+	r.GET("/alert-history", h.GetAlertHistory)
 
 	// Alerts endpoints
 	alerts := r.Group("/alerts")
@@ -54,6 +61,9 @@ func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
 		alerts.POST("/:id/acknowledge", h.AcknowledgeAlert)
 		alerts.GET("/statistics", h.GetAlertStatistics)
 	}
+
+	// Export endpoint (from monitoring service)
+	r.POST("/export", h.ExportAlertHistory)
 
 	// Notification channels endpoints
 	channels := r.Group("/notification-channels")
@@ -426,4 +436,82 @@ func (h *Handler) GetSystemHealth(c *gin.Context) {
 	}
 
 	c.JSON(status, health)
+}
+
+// GetStats handles getting monitoring statistics (Dashboard API)
+func (h *Handler) GetStats(c *gin.Context) {
+	stats, err := h.service.GetStats(c.Request.Context())
+	if err != nil {
+		h.logger.Error("Failed to get stats", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error":   "failed_to_get_stats",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// GetAlertHistory handles getting alert history with pagination
+func (h *Handler) GetAlertHistory(c *gin.Context) {
+	var req struct {
+		Limit  int `form:"limit"`
+		Offset int `form:"offset"`
+	}
+
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if req.Limit <= 0 || req.Limit > 100 {
+		req.Limit = 20
+	}
+
+	history, total, err := h.service.GetAlertHistory(c.Request.Context(), req.Limit, req.Offset)
+	if err != nil {
+		h.logger.Error("Failed to get alert history", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error":   "failed_to_get_alert_history",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"data":   history,
+		"total":  total,
+		"limit":  req.Limit,
+		"offset": req.Offset,
+	})
+}
+
+// ExportAlertHistory handles exporting alert history
+func (h *Handler) ExportAlertHistory(c *gin.Context) {
+	var req struct {
+		Format string `json:"format" binding:"required,oneof=csv json"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "invalid_request",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	data, contentType, filename, err := h.service.ExportAlertHistory(c.Request.Context(), req.Format)
+	if err != nil {
+		h.logger.Error("Failed to export alert history", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error":   "failed_to_export_data",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", "attachment; filename="+filename)
+	c.Data(http.StatusOK, contentType, data)
 }

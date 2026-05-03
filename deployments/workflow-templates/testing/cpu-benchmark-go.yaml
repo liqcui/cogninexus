@@ -1,0 +1,63 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: cpu-benchmark-go
+  namespace: cogninexus
+  labels:
+    category: performance-testing
+    test-type: cpu-benchmark
+    implementation: go
+spec:
+  arguments:
+    parameters:
+    - name: output-format
+      value: "json"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    container:
+      image: cogninexus/cpu-benchmark:latest
+      command: [/app/cpu-benchmark]
+      args:
+      - "--output=/results/cpu_benchmark.json"
+      - "--verbose=true"
+      resources:
+        requests:
+          cpu: "1"
+          memory: "2Gi"
+        limits:
+          cpu: "16"  # Allow using all available CPUs
+          memory: "8Gi"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: benchmark-results
+        path: /results/cpu_benchmark.json
+        s3:
+          key: "{{workflow.name}}/cpu_benchmark.json"
+      parameters:
+      - name: overall_score
+        valueFrom:
+          path: /results/cpu_benchmark.json
+          jsonPath: '{.overall_score}'
+      - name: integer_mips
+        valueFrom:
+          path: /results/cpu_benchmark.json
+          jsonPath: '{.tests.integer_mips}'
+      - name: float_mflops
+        valueFrom:
+          path: /results/cpu_benchmark.json
+          jsonPath: '{.tests.float_mflops}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi

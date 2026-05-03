@@ -238,16 +238,16 @@ func UploadBytes(ctx context.Context, storage Storage, data []byte, remotePath s
 
 // GetStorageFromEnv creates storage based on environment variables
 func GetStorageFromEnv() (Storage, error) {
-	storageType := os.Getenv("GPUKUBEAI_STORAGE_TYPE")
+	storageType := os.Getenv("COGNINEXUS_STORAGE_TYPE")
 
 	switch storageType {
 	case "minio", "s3":
 		config := MinIOConfig{
-			Endpoint:        os.Getenv("GPUKUBEAI_MINIO_ENDPOINT"),
-			AccessKeyID:     os.Getenv("GPUKUBEAI_MINIO_ACCESS_KEY"),
-			SecretAccessKey: os.Getenv("GPUKUBEAI_MINIO_SECRET_KEY"),
-			BucketName:      os.Getenv("GPUKUBEAI_MINIO_BUCKET"),
-			UseSSL:          os.Getenv("GPUKUBEAI_MINIO_USE_SSL") == "true",
+			Endpoint:        os.Getenv("COGNINEXUS_MINIO_ENDPOINT"),
+			AccessKeyID:     os.Getenv("COGNINEXUS_MINIO_ACCESS_KEY"),
+			SecretAccessKey: os.Getenv("COGNINEXUS_MINIO_SECRET_KEY"),
+			BucketName:      os.Getenv("COGNINEXUS_MINIO_BUCKET"),
+			UseSSL:          os.Getenv("COGNINEXUS_MINIO_USE_SSL") == "true",
 		}
 
 		// Set defaults
@@ -267,7 +267,7 @@ func GetStorageFromEnv() (Storage, error) {
 		return NewMinIOStorage(config)
 
 	case "local", "":
-		basePath := os.Getenv("GPUKUBEAI_STORAGE_PATH")
+		basePath := os.Getenv("COGNINEXUS_STORAGE_PATH")
 		if basePath == "" {
 			basePath = "/output"
 		}

@@ -1,0 +1,51 @@
+{{- if .Values.workflowService.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-workflow-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: workflow-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.workflowService.replicaCount }}
+  selector:
+    matchLabels:
+      app: workflow-service
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: workflow-service
+        release: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ include "cogninexus.serviceAccountName" . }}
+      containers:
+      - name: workflow-service
+        image: "{{ .Values.global.imageRegistry }}{{ .Values.workflowService.image.repository }}:{{ .Values.workflowService.image.tag }}"
+        imagePullPolicy: {{ .Values.workflowService.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: SERVER_PORT
+          value: "8080"
+        - name: DB_HOST
+          value: {{ include "cogninexus.postgresql.host" . | quote }}
+        - name: REDIS_ADDRESS
+          value: {{ include "cogninexus.redis.host" . | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          {{- toYaml .Values.workflowService.resources | nindent 10 }}
+{{- end }}

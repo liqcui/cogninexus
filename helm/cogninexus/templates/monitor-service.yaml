@@ -1,0 +1,19 @@
+{{- if .Values.monitorService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-monitor-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: monitor-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.monitorService.service.type }}
+  ports:
+  - port: 8086
+    targetPort: http
+    name: http
+  selector:
+    app: monitor-service
+    release: {{ .Release.Name }}
+{{- end }}

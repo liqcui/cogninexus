@@ -449,8 +449,8 @@ performance_score =
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| GPUKUBEAI_DEFAULT_LLM_MODEL | 默认LLM模型 | claude-3-5-sonnet-20241022 |
-| GPUKUBEAI_ENABLE_LLM_ANALYSIS | 是否启用LLM深度分析 | true |
+| COGNINEXUS_DEFAULT_LLM_MODEL | 默认LLM模型 | claude-3-5-sonnet-20241022 |
+| COGNINEXUS_ENABLE_LLM_ANALYSIS | 是否启用LLM深度分析 | true |
 
 ---
 

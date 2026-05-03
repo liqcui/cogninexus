@@ -1,0 +1,19 @@
+{{- if .Values.authService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-auth-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: auth-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.authService.service.type }}
+  ports:
+  - port: 8081
+    targetPort: http
+    name: http
+  selector:
+    app: auth-service
+    release: {{ .Release.Name }}
+{{- end }}

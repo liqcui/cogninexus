@@ -66,9 +66,70 @@ argo-workflows:
         memory: 512Mi
         cpu: 200m
 
-# Auth Service
-authService:
+# ============================================================================
+# Consolidated Services (New Architecture)
+# ============================================================================
+
+# Platform Service (Auth + Tenant + Settings)
+platformService:
   enabled: true
+  replicaCount: 3
+  image:
+    repository: cogninexus/platform-service
+    tag: "v0.2.0"
+  service:
+    type: ClusterIP
+    port: 8091
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 200m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  env:
+    jwtExpiration: "15m"
+    refreshExpiration: "168h"
+
+# Observability Service (Monitor + Dashboard)
+observabilityService:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: cogninexus/observability-service
+    tag: "v0.3.0"
+  service:
+    type: ClusterIP
+    port: 8086
+  resources:
+    requests:
+      memory: 400Mi
+      cpu: 250m
+    limits:
+      memory: 800Mi
+      cpu: 500m
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  env:
+    prometheusUrl: "http://prometheus.cogninexus-monitoring.svc.cluster.local:9090"
+
+# ============================================================================
+# Deprecated Services (Replaced by Platform/Observability Services)
+# ============================================================================
+
+# Auth Service (DEPRECATED - Merged into Platform Service)
+authService:
+  enabled: false  # Set to false - replaced by platformService
   replicaCount: 3
   image:
     repository: cogninexus/auth-service
@@ -89,165 +150,9 @@ authService:
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
 
-# GPU Resource Service
-gpuResourceService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/gpu-resource-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8081
-  resources:
-    requests:
-      memory: 512Mi
-      cpu: 500m
-    limits:
-      memory: 1Gi
-      cpu: 1000m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# Job Manager Service
-jobManagerService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/job-manager-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8082
-  resources:
-    requests:
-      memory: 512Mi
-      cpu: 500m
-    limits:
-      memory: 1Gi
-      cpu: 1000m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# Scheduler Service
-schedulerService:
-  enabled: true
-  replicaCount: 1  # Single instance to avoid conflicts
-  image:
-    repository: cogninexus/scheduler-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8083
-  resources:
-    requests:
-      memory: 256Mi
-      cpu: 250m
-    limits:
-      memory: 512Mi
-      cpu: 500m
-
-# Workflow Service
-workflowService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/workflow-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8084
-  resources:
-    requests:
-      memory: 256Mi
-      cpu: 250m
-    limits:
-      memory: 512Mi
-      cpu: 500m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# Monitor Service
-monitorService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/monitor-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8085
-  resources:
-    requests:
-      memory: 512Mi
-      cpu: 500m
-    limits:
-      memory: 1Gi
-      cpu: 1000m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# Billing Service
-billingService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/billing-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8086
-  resources:
-    requests:
-      memory: 256Mi
-      cpu: 250m
-    limits:
-      memory: 512Mi
-      cpu: 500m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# AI Gateway Service
-aiGatewayService:
-  enabled: true
-  replicaCount: 3
-  image:
-    repository: cogninexus/ai-gateway-service
-    tag: "1.0.0"
-  service:
-    type: ClusterIP
-    port: 8089
-  resources:
-    requests:
-      memory: 512Mi
-      cpu: 500m
-    limits:
-      memory: 1Gi
-      cpu: 1000m
-  autoscaling:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-
-# Tenant Service
+# Tenant Service (DEPRECATED - Merged into Platform Service)
 tenantService:
-  enabled: true
+  enabled: false  # Set to false - replaced by platformService
   replicaCount: 3
   image:
     repository: cogninexus/tenant-service
@@ -268,16 +173,34 @@ tenantService:
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
 
-# Image Service
-imageService:
-  enabled: true
-  replicaCount: 3
+# Settings Service (DEPRECATED - Merged into Platform Service)
+settingsService:
+  enabled: false  # Set to false - replaced by platformService
+  replicaCount: 2
   image:
-    repository: cogninexus/image-service
+    repository: cogninexus/settings-service
     tag: "1.0.0"
   service:
     type: ClusterIP
-    port: 8087
+    port: 8092
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 200m
+    limits:
+      memory: 512Mi
+      cpu: 400m
+
+# Monitor Service (DEPRECATED - Merged into Observability Service)
+monitorService:
+  enabled: false  # Set to false - replaced by observabilityService
+  replicaCount: 3
+  image:
+    repository: cogninexus/monitor-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8085
   resources:
     requests:
       memory: 512Mi
@@ -291,27 +214,140 @@ imageService:
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
 
-# Audit Service
-auditService:
-  enabled: true
-  replicaCount: 3
+# Dashboard Service (DEPRECATED - Merged into Observability Service)
+dashboardService:
+  enabled: false  # Set to false - replaced by observabilityService
+  replicaCount: 2
   image:
-    repository: cogninexus/audit-service
+    repository: cogninexus/dashboard-service
     tag: "1.0.0"
   service:
     type: ClusterIP
-    port: 8088
+    port: 8080
   resources:
     requests:
       memory: 256Mi
-      cpu: 250m
+      cpu: 200m
+    limits:
+      memory: 512Mi
+      cpu: 400m
+
+# ============================================================================
+# Active Microservices (Remain Independent)
+# ============================================================================
+
+# ============================================================================
+# Active Microservices (Remain Independent)
+# ============================================================================
+
+# GPU Resource Service
+gpuResourceService:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: cogninexus/gpu-resource-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8082
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 300m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Job Manager Service
+jobManagerService:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: cogninexus/job-manager-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8083
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 200m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Scheduler Service
+schedulerService:
+  enabled: true
+  replicaCount: 1  # Single instance to avoid conflicts
+  image:
+    repository: cogninexus/scheduler-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8084
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+
+# Workflow Service
+workflowService:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: cogninexus/workflow-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8081
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 200m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# Billing Service
+billingService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: cogninexus/billing-service
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 8085
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
     limits:
       memory: 512Mi
       cpu: 500m
   autoscaling:
     enabled: true
-    minReplicas: 3
-    maxReplicas: 10
+    minReplicas: 1
+    maxReplicas: 5
     targetCPUUtilizationPercentage: 70
 
 # Frontend Web Application

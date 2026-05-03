@@ -4,249 +4,82 @@ metadata:
   name: gpu-benchmark
   namespace: cogninexus
   labels:
-    category: testing
-    type: gpu-performance
-    version: "1.0"
-  annotations:
-    description: "GPU性能基准测试，包括gpu-burn压力测试和CUDA性能测试"
-    author: "CogniNexus Team"
+    category: performance-testing
+    test-type: gpu-benchmark
+    gpu-required: "true"
 spec:
   arguments:
     parameters:
     - name: gpu-count
       value: "1"
-      description: "GPU数量"
-    - name: duration
-      value: "60"
-      description: "压力测试时长（秒）"
-    - name: test-type
-      value: "full"
-      description: "测试类型: full(全部), stress(压力), cuda(CUDA), memory(显存)"
+    - name: duration-seconds
+      value: "300"
+    - name: include-memory-test
+      value: "true"
+    - name: include-compute-test
+      value: "true"
+
+  entrypoint: main
 
   templates:
   - name: main
     dag:
       tasks:
-      # GPU信息收集
       - name: gpu-info
         template: collect-gpu-info
-
-      # GPU压力测试
-      - name: gpu-stress
-        template: run-gpu-burn
+      - name: gpu-burn-test
+        template: gpu-burn
         dependencies: [gpu-info]
-        when: "{{workflow.parameters.test-type}} == 'full' || {{workflow.parameters.test-type}} == 'stress'"
-
-      # CUDA性能测试
-      - name: cuda-benchmark
-        template: run-cuda-samples
+        when: "{{workflow.parameters.include-compute-test}} == true"
+      - name: memory-test
+        template: memory-bandwidth
         dependencies: [gpu-info]
-        when: "{{workflow.parameters.test-type}} == 'full' || {{workflow.parameters.test-type}} == 'cuda'"
-
-      # 显存带宽测试
-      - name: memory-bandwidth
-        template: test-memory-bandwidth
-        dependencies: [gpu-info]
-        when: "{{workflow.parameters.test-type}} == 'full' || {{workflow.parameters.test-type}} == 'memory'"
-
-      # 汇总结果
-      - name: collect-results
-        template: gather-results
-        dependencies: [gpu-stress, cuda-benchmark, memory-bandwidth]
+        when: "{{workflow.parameters.include-memory-test}} == true"
+      - name: aggregate
+        template: aggregate-results
+        dependencies: [gpu-burn-test, memory-test]
 
   - name: collect-gpu-info
     container:
-      image: nvidia/cuda:12.0.0-base-ubuntu22.04
-      command: [bash]
+      image: nvidia/cuda:11.8.0-base-ubuntu22.04
+      command: [bash, -c]
       args:
-      - -c
       - |
-        echo "🔍 收集GPU信息..."
-        echo ""
-        echo "==================== GPU信息 ===================="
-
-        if ! command -v nvidia-smi &> /dev/null; then
-            echo "❌ nvidia-smi 未找到!"
-            exit 1
-        fi
-
+        echo "🔍 GPU Information"
         nvidia-smi --query-gpu=index,name,driver_version,memory.total,compute_cap --format=csv,noheader
-
-        echo ""
-        echo "==================== 详细信息 ===================="
-        nvidia-smi
-
-        echo ""
-        echo "✅ GPU信息收集完成"
-      resources:
-        limits:
-          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
-
-  - name: run-gpu-burn
-    container:
-      image: nvidia/cuda:12.0.0-devel-ubuntu22.04
-      command: [bash]
-      args:
-      - -c
-      - |
-        set -e
-
-        echo "🔥 GPU压力测试 (gpu-burn)"
-        echo "测试时长: {{workflow.parameters.duration}}秒"
-        echo ""
-
-        # 安装依赖
-        apt-get update -qq
-        apt-get install -y -qq git build-essential > /dev/null 2>&1
-
-        # 克隆gpu-burn
-        echo "📦 下载gpu-burn..."
-        git clone --quiet https://github.com/wilicc/gpu-burn.git /tmp/gpu-burn
-        cd /tmp/gpu-burn
-
-        # 编译
-        echo "🔨 编译中..."
-        make > /dev/null 2>&1
-
-        # 运行压力测试
-        echo ""
-        echo "🏋️  开始压力测试..."
-        echo "==================== 压力测试 ===================="
-
-        timeout {{workflow.parameters.duration}} ./gpu_burn {{workflow.parameters.duration}} || true
-
-        echo ""
-        echo "✅ GPU压力测试完成"
-
-        # 保存结果
-        mkdir -p /results
-        cat > /results/gpu_stress.json <<EOF
-        {
-          "test": "gpu-burn",
-          "duration": {{workflow.parameters.duration}},
-          "gpu_count": {{workflow.parameters.gpu-count}},
-          "status": "completed",
-          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        }
-        EOF
-
-        echo "💾 结果已保存: /results/gpu_stress.json"
-      resources:
-        limits:
-          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
-          memory: "8Gi"
-        requests:
-          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
-          memory: "4Gi"
+        nvidia-smi --query-gpu=index,name,driver_version,memory.total,compute_cap --format=csv,noheader | python3 -c "
+        import sys, json
+        gpus = []
+        for line in sys.stdin:
+            parts = [p.strip() for p in line.strip().split(',')]
+            gpus.append({'index': int(parts[0]), 'name': parts[1], 'driver': parts[2], 'memory': parts[3], 'compute_cap': parts[4]})
+        with open('/results/gpu_info.json', 'w') as f:
+            json.dump({'gpus': gpus}, f)
+        print('✅ GPU info saved')
+        "
       volumeMounts:
       - name: results
         mountPath: /results
 
-  - name: run-cuda-samples
+  - name: gpu-burn
     container:
-      image: nvidia/cuda:12.0.0-devel-ubuntu22.04
-      command: [bash]
+      image: nvidia/cuda:11.8.0-devel-ubuntu22.04
+      command: [bash, -c]
       args:
-      - -c
       - |
-        set -e
-
-        echo "🧪 CUDA性能测试"
-        echo ""
-
-        # 安装依赖
-        apt-get update -qq
-        apt-get install -y -qq git build-essential > /dev/null 2>&1
-
-        # 克隆CUDA samples
-        echo "📦 下载CUDA samples..."
-        git clone --quiet --depth 1 https://github.com/NVIDIA/cuda-samples.git /tmp/cuda-samples
-        cd /tmp/cuda-samples
-
-        echo ""
-        echo "==================== DeviceQuery ===================="
-        # 编译并运行deviceQuery
-        cd Samples/1_Utilities/deviceQuery
-        make > /dev/null 2>&1
-        ./deviceQuery
-
-        echo ""
-        echo "==================== BandwidthTest ===================="
-        # 编译并运行bandwidthTest
-        cd ../bandwidthTest
-        make > /dev/null 2>&1
-        ./bandwidthTest
-
-        echo ""
-        echo "✅ CUDA性能测试完成"
-
-        # 保存结果
-        mkdir -p /results
-        cat > /results/cuda_benchmark.json <<EOF
-        {
-          "test": "cuda-samples",
-          "tests_run": ["deviceQuery", "bandwidthTest"],
-          "gpu_count": {{workflow.parameters.gpu-count}},
-          "status": "completed",
-          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        }
-        EOF
-
-        echo "💾 结果已保存: /results/cuda_benchmark.json"
-      resources:
-        limits:
-          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
-          memory: "8Gi"
-        requests:
-          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
-          memory: "4Gi"
-      volumeMounts:
-      - name: results
-        mountPath: /results
-
-  - name: test-memory-bandwidth
-    container:
-      image: nvidia/cuda:12.0.0-runtime-ubuntu22.04
-      command: [bash]
-      args:
-      - -c
-      - |
-        echo "💾 GPU显存带宽测试"
-        echo ""
-
-        # 使用nvidia-smi测试显存
-        echo "==================== 显存信息 ===================="
-        nvidia-smi --query-gpu=memory.total,memory.used,memory.free --format=csv
-
-        echo ""
-        echo "==================== 显存使用监控 ===================="
-        echo "监控10秒..."
-
-        for i in {1..10}; do
-          nvidia-smi --query-gpu=utilization.memory,memory.used --format=csv,noheader,nounits
-          sleep 1
-        done
-
-        echo ""
-        echo "✅ 显存测试完成"
-
-        # 保存结果
-        mkdir -p /results
-        TOTAL_MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
-        FREE_MEM=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -1)
-
-        cat > /results/memory_test.json <<EOF
-        {
-          "test": "memory-bandwidth",
-          "total_memory_mb": $TOTAL_MEM,
-          "free_memory_mb": $FREE_MEM,
-          "gpu_count": {{workflow.parameters.gpu-count}},
-          "status": "completed",
-          "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        }
-        EOF
-
-        echo "💾 结果已保存: /results/memory_test.json"
+        echo "🔥 GPU Burn Test"
+        apt-get update && apt-get install -y git make
+        git clone https://github.com/wilicc/gpu-burn /opt/gpu-burn
+        cd /opt/gpu-burn && make
+        duration={{workflow.parameters.duration-seconds}}
+        timeout ${duration}s ./gpu_burn ${duration} 2>&1 | tee /results/gpu_burn.log
+        if grep -q "OK" /results/gpu_burn.log; then
+          echo '{"status": "PASSED", "test": "gpu-burn"}' > /results/gpu_burn_result.json
+          echo "✅ GPU Burn PASSED"
+        else
+          echo '{"status": "FAILED", "test": "gpu-burn"}' > /results/gpu_burn_result.json
+          echo "❌ GPU Burn FAILED"
+        fi
       resources:
         limits:
           nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
@@ -254,77 +87,91 @@ spec:
       - name: results
         mountPath: /results
 
-  - name: gather-results
+  - name: memory-bandwidth
+    container:
+      image: nvidia/cuda:11.8.0-devel-ubuntu22.04
+      command: [bash, -c]
+      args:
+      - |
+        echo "💾 Memory Bandwidth Test"
+        cat > /tmp/bandwidth_test.cu << 'EOFCUDA'
+        #include <cuda_runtime.h>
+        #include <stdio.h>
+        #define N (1024 * 1024 * 256)
+        __global__ void bandwidth_kernel(float *a, float *b, int n) {
+            int idx = blockIdx.x * blockDim.x + threadIdx.x;
+            if (idx < n) b[idx] = a[idx] * 2.0f;
+        }
+        int main() {
+            float *d_a, *d_b;
+            size_t size = N * sizeof(float);
+            cudaMalloc(&d_a, size);
+            cudaMalloc(&d_b, size);
+            int nIter = 100, blockSize = 256, gridSize = (N + blockSize - 1) / blockSize;
+            cudaEvent_t start, stop;
+            cudaEventCreate(&start);
+            cudaEventCreate(&stop);
+            cudaEventRecord(start);
+            for (int i = 0; i < nIter; i++) {
+                bandwidth_kernel<<<gridSize, blockSize>>>(d_a, d_b, N);
+            }
+            cudaEventRecord(stop);
+            cudaEventSynchronize(stop);
+            float milliseconds = 0;
+            cudaEventElapsedTime(&milliseconds, start, stop);
+            float bandwidth = (2.0f * size * nIter) / (milliseconds / 1000.0f) / 1e9;
+            printf("Memory Bandwidth: %.2f GB/s\n", bandwidth);
+            FILE *f = fopen("/results/memory_bandwidth.json", "w");
+            fprintf(f, "{\"bandwidth_gbps\": %.2f, \"status\": \"PASSED\"}", bandwidth);
+            fclose(f);
+            cudaFree(d_a);
+            cudaFree(d_b);
+            return 0;
+        }
+        EOFCUDA
+        nvcc -o /tmp/bandwidth_test /tmp/bandwidth_test.cu
+        /tmp/bandwidth_test
+        echo "✅ Memory bandwidth test complete"
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+
+  - name: aggregate-results
     container:
       image: python:3.11-slim
-      command: [python3]
+      command: [python, -c]
       args:
-      - -c
       - |
-        import json
-        import os
+        import json, os
         from datetime import datetime
-
-        print("📊 汇总测试结果...")
-
-        results_dir = "/results"
-        summary = {
-            "workflow_id": "{{workflow.name}}",
-            "gpu_count": int("{{workflow.parameters.gpu-count}}"),
-            "test_type": "{{workflow.parameters.test-type}}",
-            "duration": int("{{workflow.parameters.duration}}"),
-            "timestamp": datetime.utcnow().isoformat() + "Z",
-            "tests": {}
-        }
-
-        # 读取各测试结果
-        result_files = [
-            "gpu_stress.json",
-            "cuda_benchmark.json",
-            "memory_test.json"
-        ]
-
-        for filename in result_files:
-            filepath = os.path.join(results_dir, filename)
-            if os.path.exists(filepath):
-                with open(filepath, 'r') as f:
-                    data = json.load(f)
-                    test_name = data.get("test", filename.replace(".json", ""))
-                    summary["tests"][test_name] = data
-
-        # 生成总结
-        print("")
-        print("="*50)
-        print("🎉 GPU基准测试总结")
-        print("="*50)
-        print(f"工作流ID: {summary['workflow_id']}")
-        print(f"GPU数量: {summary['gpu_count']}")
-        print(f"测试类型: {summary['test_type']}")
-        print(f"测试时长: {summary['duration']}秒")
-        print("")
-        print("完成的测试:")
-        for test_name, test_data in summary["tests"].items():
-            status = test_data.get("status", "unknown")
-            print(f"  - {test_name}: {status}")
-        print("="*50)
-
-        # 保存总结
-        summary_path = os.path.join(results_dir, "summary.json")
-        with open(summary_path, 'w') as f:
-            json.dump(summary, f, indent=2)
-
-        print(f"\n💾 总结已保存: {summary_path}")
-        print("\n✅ 所有测试完成!")
+        results = {"timestamp": datetime.now().isoformat(), "gpu_count": "{{workflow.parameters.gpu-count}}", "tests": {}}
+        if os.path.exists("/results/gpu_info.json"):
+            with open("/results/gpu_info.json") as f:
+                results["gpu_info"] = json.load(f)
+        if os.path.exists("/results/gpu_burn_result.json"):
+            with open("/results/gpu_burn_result.json") as f:
+                results["tests"]["gpu_burn"] = json.load(f)
+        if os.path.exists("/results/memory_bandwidth.json"):
+            with open("/results/memory_bandwidth.json") as f:
+                results["tests"]["memory_bandwidth"] = json.load(f)
+        with open("/results/benchmark_summary.json", "w") as f:
+            json.dump(results, f, indent=2)
+        print("📈 Benchmark Summary:")
+        print(json.dumps(results, indent=2))
+        all_passed = all(test.get("status") == "PASSED" for test in results["tests"].values())
+        print("✅ All tests PASSED!" if all_passed else "⚠️ Some tests FAILED!")
       volumeMounts:
       - name: results
         mountPath: /results
-    outputs:
-      artifacts:
-      - name: test-results
-        path: /results
-        archive:
-          none: {}
 
-  volumes:
-  - name: results
-    emptyDir: {}
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 5Gi

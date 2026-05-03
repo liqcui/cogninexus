@@ -1,8 +1,24 @@
+# Namespaces for CogniNexus Platform
+---
+# Production Application Namespace
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: gpukubeai
+  name: cogninexus-prod
   labels:
-    name: gpukubeai
-    app.kubernetes.io/name: gpukubeai
-    app.kubernetes.io/part-of: gpukubeai
+    name: cogninexus-prod
+    env: production
+    team: cogninexus
+    monitoring: enabled
+
+---
+# Infrastructure Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cogninexus-infra
+  labels:
+    name: cogninexus-infra
+    env: production
+    tier: infrastructure
+    monitoring: enabled

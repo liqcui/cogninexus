@@ -1,0 +1,566 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: scientific-computing-test
+  namespace: cogninexus
+  labels:
+    category: business-test
+    test-type: scientific-computing
+    template-version: "v1.0"
+  annotations:
+    description: "科学计算性能测试 (MPI/OpenCL/CUDA应用)"
+    author: "CogniNexus Platform"
+spec:
+  arguments:
+    parameters:
+    - name: test-suite
+      value: "hpl"
+      description: "测试套件 (hpl, lammps, gromacs, openfoam)"
+    - name: problem-size
+      value: "medium"
+      description: "问题规模 (small, medium, large)"
+    - name: mpi-processes
+      value: "4"
+      description: "MPI进程数"
+    - name: gpu-enabled
+      value: "true"
+      description: "是否启用GPU加速"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    steps:
+    - - name: run-test
+        template: "{{workflow.parameters.test-suite}}-test"
+    - - name: analyze
+        template: performance-analysis
+
+  # ==================== HPL (LINPACK) 测试 ====================
+  - name: hpl-test
+    metadata:
+      annotations:
+        description: "High Performance LINPACK - 线性代数性能基准"
+    container:
+      image: nvidia/cuda:11.8.0-devel-ubuntu22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🧮 Running HPL (High Performance LINPACK)"
+
+        # 安装依赖
+        apt-get update -qq
+        apt-get install -y -qq openmpi-bin openmpi-common libopenmpi-dev \
+                              libatlas-base-dev wget make gcc g++ gfortran
+
+        # 下载HPL
+        cd /tmp
+        wget -q http://www.netlib.org/benchmark/hpl/hpl-2.3.tar.gz
+        tar xzf hpl-2.3.tar.gz
+        cd hpl-2.3
+
+        # 配置编译
+        cp setup/Make.Linux_PII_CBLAS Make.linux
+        sed -i 's/gcc/mpicc/g' Make.linux
+        sed -i 's/g77/mpif77/g' Make.linux
+
+        # 编译
+        make arch=linux > /dev/null 2>&1 || true
+
+        # 创建HPL.dat配置
+        SIZE_MAP=("small:5000" "medium:10000" "large:20000")
+        PROBLEM_SIZE=10000
+
+        for entry in "${SIZE_MAP[@]}"; do
+          if [[ "$entry" == "{{workflow.parameters.problem-size}}:"* ]]; then
+            PROBLEM_SIZE="${entry##*:}"
+          fi
+        done
+
+        cat > bin/linux/HPL.dat << EOF
+        HPLinpack benchmark input file
+        Innovative Computing Laboratory, University of Tennessee
+        HPL.out      output file name (if any)
+        6            device out (6=stdout,7=stderr,file)
+        1            # of problems sizes (N)
+        ${PROBLEM_SIZE}         Ns
+        1            # of NBs
+        256          NBs
+        0            PMAP process mapping (0=Row-,1=Column-major)
+        1            # of process grids (P x Q)
+        2            Ps
+        2            Qs
+        16.0         threshold
+        1            # of panel fact
+        2            PFACTs (0=left, 1=Crout, 2=Right)
+        1            # of recursive stopping criterium
+        4            NBMINs (>= 1)
+        1            # of panels in recursion
+        2            NDIVs
+        1            # of recursive panel fact.
+        1            RFACTs (0=left, 1=Crout, 2=Right)
+        1            # of broadcast
+        1            BCASTs (0=1rg,1=1rM,2=2rg,3=2rM,4=Lng,5=LnM)
+        1            # of lookahead depth
+        1            DEPTHs (>=0)
+        2            SWAP (0=bin-exch,1=long,2=mix)
+        64           swapping threshold
+        0            L1 in (0=transposed,1=no-transposed) form
+        0            U  in (0=transposed,1=no-transposed) form
+        1            Equilibration (0=no,1=yes)
+        8            memory alignment in double (> 0)
+        EOF
+
+        # 运行HPL
+        cd bin/linux
+        echo "Running HPL with matrix size ${PROBLEM_SIZE}..."
+        START_TIME=$(date +%s)
+
+        mpirun -np {{workflow.parameters.mpi-processes}} --allow-run-as-root \
+          --mca btl_vader_single_copy_mechanism none \
+          ./xhpl | tee /tmp/hpl_output.txt
+
+        END_TIME=$(date +%s)
+        DURATION=$((END_TIME - START_TIME))
+
+        # 解析结果
+        GFLOPS=$(grep "WR" /tmp/hpl_output.txt | tail -1 | awk '{print $7}')
+
+        cat > /results/hpl_result.json << EOF
+        {
+          "test_suite": "hpl",
+          "problem_size": "${PROBLEM_SIZE}",
+          "mpi_processes": {{workflow.parameters.mpi-processes}},
+          "performance_gflops": ${GFLOPS:-0},
+          "duration_seconds": ${DURATION},
+          "timestamp": "$(date -Iseconds)",
+          "status": "COMPLETED"
+        }
+        EOF
+
+        cat /results/hpl_result.json
+        echo "✅ HPL test completed: ${GFLOPS} GFLOPS"
+      resources:
+        requests:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "16Gi"
+        limits:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "32Gi"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: hpl-results
+        path: /results/hpl_result.json
+        s3:
+          key: "{{workflow.name}}/test_result.json"
+
+  # ==================== LAMMPS 分子动力学模拟 ====================
+  - name: lammps-test
+    metadata:
+      annotations:
+        description: "LAMMPS - 大规模原子/分子并行模拟器"
+    container:
+      image: nvcr.io/hpc/lammps:patch_4May2022
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🔬 Running LAMMPS Molecular Dynamics Simulation"
+
+        cd /workspace
+
+        # 创建输入文件 (Lennard-Jones液体)
+        SIZE_MAP=("small:10" "medium:20" "large:30")
+        LATTICE_SIZE=20
+
+        for entry in "${SIZE_MAP[@]}"; do
+          if [[ "$entry" == "{{workflow.parameters.problem-size}}:"* ]]; then
+            LATTICE_SIZE="${entry##*:}"
+          fi
+        done
+
+        cat > lj.in << EOF
+        # 3d Lennard-Jones melt
+
+        units           lj
+        atom_style      atomic
+
+        lattice         fcc 0.8442
+        region          box block 0 ${LATTICE_SIZE} 0 ${LATTICE_SIZE} 0 ${LATTICE_SIZE}
+        create_box      1 box
+        create_atoms    1 box
+        mass            1 1.0
+
+        velocity        all create 1.44 87287 loop geom
+
+        pair_style      lj/cut 2.5
+        pair_coeff      1 1 1.0 1.0 2.5
+
+        neighbor        0.3 bin
+        neigh_modify    delay 0 every 20 check no
+
+        fix             1 all nve
+
+        thermo          50
+        run             1000
+        EOF
+
+        # 运行LAMMPS
+        START_TIME=$(date +%s)
+
+        if [ "{{workflow.parameters.gpu-enabled}}" == "true" ]; then
+          echo "Running LAMMPS with GPU acceleration..."
+          mpirun -np {{workflow.parameters.mpi-processes}} --allow-run-as-root \
+            lmp -sf gpu -pk gpu 1 -in lj.in -log /tmp/lammps.log
+        else
+          echo "Running LAMMPS on CPU..."
+          mpirun -np {{workflow.parameters.mpi-processes}} --allow-run-as-root \
+            lmp -in lj.in -log /tmp/lammps.log
+        fi
+
+        END_TIME=$(date +%s)
+        DURATION=$((END_TIME - START_TIME))
+
+        # 解析性能
+        TIMESTEP_PER_SEC=$(grep "Performance:" /tmp/lammps.log | tail -1 | awk '{print $2}')
+        ATOMS=$(grep "created" /tmp/lammps.log | grep "atoms" | awk '{print $2}')
+
+        cat > /results/lammps_result.json << EOF
+        {
+          "test_suite": "lammps",
+          "problem_size": "${LATTICE_SIZE}x${LATTICE_SIZE}x${LATTICE_SIZE}",
+          "atoms": ${ATOMS:-0},
+          "mpi_processes": {{workflow.parameters.mpi-processes}},
+          "gpu_enabled": {{workflow.parameters.gpu-enabled}},
+          "performance_timesteps_per_sec": ${TIMESTEP_PER_SEC:-0},
+          "duration_seconds": ${DURATION},
+          "timestamp": "$(date -Iseconds)",
+          "status": "COMPLETED"
+        }
+        EOF
+
+        cat /results/lammps_result.json
+        echo "✅ LAMMPS test completed"
+      resources:
+        requests:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "8Gi"
+        limits:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "16Gi"
+          nvidia.com/gpu: "{{workflow.parameters.gpu-enabled == 'true' && '1' || '0'}}"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: lammps-results
+        path: /results/lammps_result.json
+        s3:
+          key: "{{workflow.name}}/test_result.json"
+
+  # ==================== GROMACS 分子动力学 ====================
+  - name: gromacs-test
+    metadata:
+      annotations:
+        description: "GROMACS - 分子动力学工具包"
+    container:
+      image: nvcr.io/hpc/gromacs:2022.3
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🧬 Running GROMACS Benchmark"
+
+        cd /workspace
+
+        # 下载benchmark (ADH蛋白)
+        wget -q ftp://ftp.gromacs.org/pub/benchmarks/ADH_bench_systems.tar.gz
+        tar xzf ADH_bench_systems.tar.gz
+
+        SIZE_MAP=("small:adh_cubic" "medium:rnase_cubic" "large:rnase_dodec")
+        BENCHMARK="adh_cubic"
+
+        for entry in "${SIZE_MAP[@]}"; do
+          if [[ "$entry" == "{{workflow.parameters.problem-size}}:"* ]]; then
+            BENCHMARK="${entry##*:}"
+          fi
+        done
+
+        cd ${BENCHMARK} 2>/dev/null || cd adh_cubic
+
+        # 运行GROMACS
+        START_TIME=$(date +%s)
+
+        if [ "{{workflow.parameters.gpu-enabled}}" == "true" ]; then
+          echo "Running GROMACS with GPU..."
+          gmx mdrun -ntmpi {{workflow.parameters.mpi-processes}} -nsteps 10000 \
+            -s topol.tpr -ntomp 1 -nb gpu -pme gpu -npme 1 \
+            -v -noconfout -dlb no 2>&1 | tee /tmp/gromacs.log
+        else
+          echo "Running GROMACS on CPU..."
+          gmx mdrun -ntmpi {{workflow.parameters.mpi-processes}} -nsteps 10000 \
+            -s topol.tpr -ntomp 1 -v -noconfout -dlb no \
+            2>&1 | tee /tmp/gromacs.log
+        fi
+
+        END_TIME=$(date +%s)
+        DURATION=$((END_TIME - START_TIME))
+
+        # 解析性能
+        NS_PER_DAY=$(grep "Performance:" /tmp/gromacs.log | tail -1 | awk '{print $2}')
+        ATOMS=$(grep "There are" /tmp/gromacs.log | head -1 | awk '{print $3}')
+
+        cat > /results/gromacs_result.json << EOF
+        {
+          "test_suite": "gromacs",
+          "benchmark": "${BENCHMARK}",
+          "atoms": ${ATOMS:-0},
+          "mpi_processes": {{workflow.parameters.mpi-processes}},
+          "gpu_enabled": {{workflow.parameters.gpu-enabled}},
+          "performance_ns_per_day": ${NS_PER_DAY:-0},
+          "duration_seconds": ${DURATION},
+          "timestamp": "$(date -Iseconds)",
+          "status": "COMPLETED"
+        }
+        EOF
+
+        cat /results/gromacs_result.json
+        echo "✅ GROMACS test completed"
+      resources:
+        requests:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "8Gi"
+        limits:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "16Gi"
+          nvidia.com/gpu: "{{workflow.parameters.gpu-enabled == 'true' && '1' || '0'}}"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: gromacs-results
+        path: /results/gromacs_result.json
+        s3:
+          key: "{{workflow.name}}/test_result.json"
+
+  # ==================== OpenFOAM 计算流体力学 ====================
+  - name: openfoam-test
+    metadata:
+      annotations:
+        description: "OpenFOAM - 计算流体动力学(CFD)"
+    container:
+      image: openfoam/openfoam9-paraview56
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🌊 Running OpenFOAM CFD Benchmark"
+
+        source /opt/openfoam9/etc/bashrc
+
+        cd /workspace
+
+        # 使用motorBike教程案例
+        cp -r $FOAM_TUTORIALS/incompressible/simpleFoam/motorBike .
+        cd motorBike
+
+        # 根据问题规模调整网格
+        SIZE_MAP=("small:2" "medium:3" "large:4")
+        REFINE_LEVEL=3
+
+        for entry in "${SIZE_MAP[@]}"; do
+          if [[ "$entry" == "{{workflow.parameters.problem-size}}:"* ]]; then
+            REFINE_LEVEL="${entry##*:}"
+          fi
+        done
+
+        sed -i "s/maxGlobalCells 2000000/maxGlobalCells 20000000/g" system/snappyHexMeshDict
+        sed -i "s/maxLocalCells 100000/maxLocalCells 1000000/g" system/snappyHexMeshDict
+
+        # 生成网格
+        echo "Generating mesh..."
+        surfaceFeatures > /tmp/surfaceFeatures.log 2>&1
+        blockMesh > /tmp/blockMesh.log 2>&1
+        snappyHexMesh -overwrite > /tmp/snappyHexMesh.log 2>&1
+
+        # 运行求解器
+        echo "Running solver..."
+        START_TIME=$(date +%s)
+
+        mpirun -np {{workflow.parameters.mpi-processes}} --allow-run-as-root \
+          simpleFoam -parallel 2>&1 | tee /tmp/simpleFoam.log
+
+        END_TIME=$(date +%s)
+        DURATION=$((END_TIME - START_TIME))
+
+        # 解析结果
+        CELLS=$(grep "cells:" /tmp/snappyHexMesh.log | tail -1 | awk '{print $2}')
+        ITERATIONS=$(grep "Time =" /tmp/simpleFoam.log | wc -l)
+
+        cat > /results/openfoam_result.json << EOF
+        {
+          "test_suite": "openfoam",
+          "case": "motorBike",
+          "cells": ${CELLS:-0},
+          "refinement_level": ${REFINE_LEVEL},
+          "mpi_processes": {{workflow.parameters.mpi-processes}},
+          "iterations": ${ITERATIONS},
+          "duration_seconds": ${DURATION},
+          "iterations_per_second": $(echo "scale=2; ${ITERATIONS} / ${DURATION}" | bc),
+          "timestamp": "$(date -Iseconds)",
+          "status": "COMPLETED"
+        }
+        EOF
+
+        cat /results/openfoam_result.json
+        echo "✅ OpenFOAM test completed"
+      resources:
+        requests:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "16Gi"
+        limits:
+          cpu: "{{workflow.parameters.mpi-processes}}"
+          memory: "32Gi"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: openfoam-results
+        path: /results/openfoam_result.json
+        s3:
+          key: "{{workflow.name}}/test_result.json"
+
+  # ==================== 性能分析 ====================
+  - name: performance-analysis
+    metadata:
+      annotations:
+        description: "分析科学计算性能结果"
+    inputs:
+      artifacts:
+      - name: test-result
+        path: /results/test_result.json
+        s3:
+          key: "{{workflow.name}}/test_result.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        from datetime import datetime
+
+        with open("/results/test_result.json") as f:
+            result = json.load(f)
+
+        analysis = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "test_suite": result["test_suite"],
+            "performance_summary": {},
+            "recommendations": [],
+            "status": "COMPLETED"
+        }
+
+        suite = result["test_suite"]
+
+        # 不同测试套件的性能指标
+        if suite == "hpl":
+            gflops = result["performance_gflops"]
+            analysis["performance_summary"] = {
+                "gflops": gflops,
+                "efficiency": "High" if gflops > 100 else "Medium" if gflops > 50 else "Low"
+            }
+
+            if gflops < 50:
+                analysis["recommendations"].append(
+                    "GFLOPS性能较低，建议增加MPI进程数或优化BLAS库"
+                )
+
+        elif suite == "lammps":
+            timesteps = result["performance_timesteps_per_sec"]
+            atoms = result.get("atoms", 0)
+
+            analysis["performance_summary"] = {
+                "timesteps_per_sec": timesteps,
+                "atoms": atoms,
+                "atom_steps_per_sec": timesteps * atoms
+            }
+
+            if result["gpu_enabled"] and timesteps < 1000:
+                analysis["recommendations"].append(
+                    "GPU加速效果不理想，检查GPU配对系数和cutoff参数"
+                )
+
+        elif suite == "gromacs":
+            ns_per_day = result["performance_ns_per_day"]
+
+            analysis["performance_summary"] = {
+                "ns_per_day": ns_per_day,
+                "simulation_speed": "Fast" if ns_per_day > 100 else "Medium" if ns_per_day > 50 else "Slow"
+            }
+
+            if ns_per_day < 50:
+                analysis["recommendations"].append(
+                    "模拟速度较慢，建议启用GPU加速或增加并行数"
+                )
+
+        elif suite == "openfoam":
+            iter_per_sec = result.get("iterations_per_second", 0)
+
+            analysis["performance_summary"] = {
+                "iterations_per_second": iter_per_sec,
+                "cells": result.get("cells", 0)
+            }
+
+            if iter_per_sec < 0.5:
+                analysis["recommendations"].append(
+                    "求解速度较慢，考虑优化网格质量或调整求解器参数"
+                )
+
+        # 通用建议
+        if result.get("duration_seconds", 0) > 1800:
+            analysis["recommendations"].append(
+                "测试时间较长，考虑减小问题规模或增加计算资源"
+            )
+
+        with open("/results/scientific_computing_analysis.json", "w") as f:
+            json.dump(analysis, f, indent=2)
+
+        print("=" * 60)
+        print("📊 Scientific Computing Performance Analysis")
+        print("=" * 60)
+        print(f"Test Suite: {suite.upper()}")
+        print(f"Performance Summary:")
+        for key, value in analysis["performance_summary"].items():
+            print(f"  - {key}: {value}")
+        print()
+        if analysis["recommendations"]:
+            print("💡 Optimization Recommendations:")
+            for i, rec in enumerate(analysis["recommendations"], 1):
+                print(f"  {i}. {rec}")
+        print("=" * 60)
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: analysis-results
+        path: /results/scientific_computing_analysis.json
+        s3:
+          key: "{{workflow.name}}/scientific_computing_analysis.json"
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 5Gi

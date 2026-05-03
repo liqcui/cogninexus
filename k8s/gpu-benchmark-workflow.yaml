@@ -1,0 +1,132 @@
+# GPU基准测试工作流示例
+# 注意: 本地Kind集群通常没有GPU，这个示例用于演示工作流结构
+
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: gpu-benchmark-
+  namespace: argo
+  labels:
+    app: cogninexus
+    workflow-type: gpu-benchmark
+spec:
+  entrypoint: gpu-benchmark-pipeline
+
+  # 工作流参数
+  arguments:
+    parameters:
+      - name: gpu-type
+        value: "A100"
+      - name: test-duration
+        value: "60"
+
+  # 工作流模板
+  templates:
+    # 主流程
+    - name: gpu-benchmark-pipeline
+      steps:
+        # 第1步: 环境检查
+        - - name: check-environment
+            template: check-env
+
+        # 第2步: 并行执行多个测试
+        - - name: cuda-test
+            template: run-cuda-test
+          - name: memory-test
+            template: run-memory-test
+          - name: compute-test
+            template: run-compute-test
+
+        # 第3步: 收集结果
+        - - name: collect-results
+            template: collect-and-analyze
+
+    # 环境检查模板
+    - name: check-env
+      container:
+        image: registry.cn-hangzhou.aliyuncs.com/google_containers/busybox:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "========================================="
+            echo "环境检查"
+            echo "========================================="
+            echo "GPU类型: {{workflow.parameters.gpu-type}}"
+            echo "测试时长: {{workflow.parameters.test-duration}}秒"
+            echo "工作流名称: {{workflow.name}}"
+            echo "命名空间: {{workflow.namespace}}"
+            echo "========================================="
+
+    # CUDA测试模板
+    - name: run-cuda-test
+      container:
+        image: registry.cn-hangzhou.aliyuncs.com/google_containers/busybox:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "========================================="
+            echo "CUDA基准测试 (模拟)"
+            echo "========================================="
+            echo "GPU: {{workflow.parameters.gpu-type}}"
+            echo "开始时间: $(date)"
+            sleep 5
+            echo "CUDA版本: 12.0 (模拟)"
+            echo "计算能力: 8.0 (模拟)"
+            echo "测试完成"
+            echo "========================================="
+
+    # 内存测试模板
+    - name: run-memory-test
+      container:
+        image: registry.cn-hangzhou.aliyuncs.com/google_containers/busybox:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "========================================="
+            echo "GPU内存带宽测试 (模拟)"
+            echo "========================================="
+            echo "GPU: {{workflow.parameters.gpu-type}}"
+            sleep 3
+            echo "内存大小: 80GB (模拟)"
+            echo "内存带宽: 2TB/s (模拟)"
+            echo "测试完成"
+            echo "========================================="
+
+    # 计算测试模板
+    - name: run-compute-test
+      container:
+        image: registry.cn-hangzhou.aliyuncs.com/google_containers/busybox:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "========================================="
+            echo "GPU计算性能测试 (模拟)"
+            echo "========================================="
+            echo "GPU: {{workflow.parameters.gpu-type}}"
+            sleep 4
+            echo "FP32性能: 19.5 TFLOPS (模拟)"
+            echo "FP16性能: 312 TFLOPS (模拟)"
+            echo "INT8性能: 624 TOPS (模拟)"
+            echo "测试完成"
+            echo "========================================="
+
+    # 结果收集模板
+    - name: collect-and-analyze
+      container:
+        image: registry.cn-hangzhou.aliyuncs.com/google_containers/busybox:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "========================================="
+            echo "测试结果汇总"
+            echo "========================================="
+            echo "工作流: {{workflow.name}}"
+            echo "GPU类型: {{workflow.parameters.gpu-type}}"
+            echo ""
+            echo "✅ CUDA测试: 通过"
+            echo "✅ 内存测试: 通过"
+            echo "✅ 计算测试: 通过"
+            echo ""
+            echo "总体评分: A+ (模拟)"
+            echo "========================================="
+            echo "工作流执行完成！"

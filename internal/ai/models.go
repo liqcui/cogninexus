@@ -115,6 +115,9 @@ type UsageInfo struct {
 	TotalTokens      int `json:"total_tokens"`
 }
 
+// TokenUsage is an alias for UsageInfo for backward compatibility
+type TokenUsage = UsageInfo
+
 // CompletionRequest represents a text completion request
 type CompletionRequest struct {
 	Model       string   `json:"model" binding:"required"`

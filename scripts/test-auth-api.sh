@@ -6,7 +6,7 @@ set -e
 BASE_URL="http://localhost:8080"
 API_URL="$BASE_URL/api/v1"
 
-echo "🧪 Testing GPUkubeAI Auth Service API"
+echo "🧪 Testing CogniNexus Auth Service API"
 echo "======================================"
 echo ""
 

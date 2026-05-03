@@ -13,8 +13,14 @@ GOCLEAN=$(GOCMD) clean
 GOGET=$(GOCMD) get
 GOMOD=$(GOCMD) mod
 
-# Binary names
-SERVICES=auth-service gpu-resource-service scheduler-service workflow-service monitor-service billing-service job-manager-service ai-gateway-service user-tenant-service image-service audit-service
+# Binary names - Active services only (deprecated services moved to cmd/_archive/)
+# Consolidated services: platform-service, observability-service, api-server, ai-service (NEW)
+# Core services: gpu-resource-service, workflow-service, job-manager-service, scheduler-service, billing-service
+# Infrastructure: api-gateway, service-registry, audit-service, image-service
+SERVICES=platform-service observability-service api-server ai-service \
+         gpu-resource-service workflow-service job-manager-service \
+         scheduler-service billing-service audit-service image-service \
+         api-gateway service-registry
 
 # Build all services
 build: ## Build all services

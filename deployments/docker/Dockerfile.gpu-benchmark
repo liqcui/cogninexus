@@ -1,0 +1,51 @@
+# Build stage
+FROM nvidia/cuda:11.8.0-devel-ubuntu22.04 AS builder
+
+# Install Go
+RUN apt-get update && apt-get install -y wget && \
+    wget https://go.dev/dl/go1.22.0.linux-amd64.tar.gz && \
+    tar -C /usr/local -xzf go1.22.0.linux-amd64.tar.gz && \
+    rm go1.22.0.linux-amd64.tar.gz
+
+ENV PATH="/usr/local/go/bin:${PATH}"
+ENV GOPATH=/go
+ENV PATH="${GOPATH}/bin:${PATH}"
+
+WORKDIR /build
+
+# Copy go mod files
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY pkg/benchmark/gpu_benchmark.go ./pkg/benchmark/
+COPY cmd/gpu-benchmark/ ./cmd/gpu-benchmark/
+
+# Build binary with CUDA support
+RUN CGO_ENABLED=1 GOOS=linux go build \
+    -ldflags="-w -s" \
+    -o gpu-benchmark \
+    ./cmd/gpu-benchmark
+
+# Runtime stage
+FROM nvidia/cuda:11.8.0-base-ubuntu22.04
+
+WORKDIR /app
+
+# Install cuBLAS runtime
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    libcublas-11-8 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy binary from builder
+COPY --from=builder /build/gpu-benchmark .
+
+# Create results directory
+RUN mkdir -p /results
+
+# Run as non-root user (GPU access handled by device plugin)
+RUN groupadd -r appgroup && useradd -r -g appgroup appuser
+USER appuser
+
+ENTRYPOINT ["/app/gpu-benchmark"]

@@ -23,21 +23,23 @@ func NewRepository(db *sql.DB) *Repository {
 func (r *Repository) CreateTenant(ctx context.Context, tenant *Tenant) error {
 	query := `
 		INSERT INTO tenants (
-			id, name, display_name, description, contact_email, contact_phone,
-			status, gpu_quota, storage_quota_gb, user_limit, settings, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			id, name, contact_email, gpu_quota, storage_quota_gb,
+			status, metadata, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
 
 	tenant.ID = uuid.New().String()
 	tenant.Status = "active"
+	if tenant.Metadata == "" {
+		tenant.Metadata = "{}"
+	}
 	tenant.CreatedAt = time.Now()
 	tenant.UpdatedAt = time.Now()
 
 	_, err := r.db.ExecContext(ctx, query,
-		tenant.ID, tenant.Name, tenant.DisplayName, tenant.Description,
-		tenant.ContactEmail, tenant.ContactPhone, tenant.Status,
-		tenant.GPUQuota, tenant.StorageQuotaGB, tenant.UserLimit,
-		tenant.Settings, tenant.CreatedAt, tenant.UpdatedAt,
+		tenant.ID, tenant.Name, tenant.ContactEmail,
+		tenant.GPUQuota, tenant.StorageQuotaGB, tenant.Status,
+		tenant.Metadata, tenant.CreatedAt, tenant.UpdatedAt,
 	)
 
 	return err
@@ -46,18 +48,17 @@ func (r *Repository) CreateTenant(ctx context.Context, tenant *Tenant) error {
 // GetTenant retrieves a tenant by ID
 func (r *Repository) GetTenant(ctx context.Context, id string) (*Tenant, error) {
 	query := `
-		SELECT id, name, display_name, description, contact_email, contact_phone,
-		       status, gpu_quota, storage_quota_gb, user_limit, created_at, updated_at
+		SELECT id, name, contact_email, gpu_quota, storage_quota_gb,
+		       status, metadata, created_at, updated_at
 		FROM tenants
 		WHERE id = $1
 	`
 
 	tenant := &Tenant{}
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
-		&tenant.ID, &tenant.Name, &tenant.DisplayName, &tenant.Description,
-		&tenant.ContactEmail, &tenant.ContactPhone, &tenant.Status,
-		&tenant.GPUQuota, &tenant.StorageQuotaGB, &tenant.UserLimit,
-		&tenant.CreatedAt, &tenant.UpdatedAt,
+		&tenant.ID, &tenant.Name, &tenant.ContactEmail,
+		&tenant.GPUQuota, &tenant.StorageQuotaGB, &tenant.Status,
+		&tenant.Metadata, &tenant.CreatedAt, &tenant.UpdatedAt,
 	)
 
 	if err == sql.ErrNoRows {
@@ -71,22 +72,17 @@ func (r *Repository) GetTenant(ctx context.Context, id string) (*Tenant, error) 
 func (r *Repository) UpdateTenant(ctx context.Context, id string, req *UpdateTenantRequest) error {
 	query := `
 		UPDATE tenants
-		SET display_name = COALESCE(NULLIF($1, ''), display_name),
-		    description = COALESCE(NULLIF($2, ''), description),
-		    contact_email = COALESCE(NULLIF($3, ''), contact_email),
-		    contact_phone = COALESCE(NULLIF($4, ''), contact_phone),
-		    gpu_quota = COALESCE($5, gpu_quota),
-		    storage_quota_gb = COALESCE($6, storage_quota_gb),
-		    user_limit = COALESCE($7, user_limit),
-		    status = COALESCE(NULLIF($8, ''), status),
-		    updated_at = $9
-		WHERE id = $10
+		SET contact_email = COALESCE(NULLIF($1, ''), contact_email),
+		    gpu_quota = COALESCE($2, gpu_quota),
+		    storage_quota_gb = COALESCE($3, storage_quota_gb),
+		    status = COALESCE(NULLIF($4, ''), status),
+		    updated_at = $5
+		WHERE id = $6
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
-		req.DisplayName, req.Description, req.ContactEmail, req.ContactPhone,
-		req.GPUQuota, req.StorageQuotaGB, req.UserLimit, req.Status,
-		time.Now(), id,
+		req.ContactEmail, req.GPUQuota, req.StorageQuotaGB,
+		req.Status, time.Now(), id,
 	)
 
 	return err
@@ -95,8 +91,8 @@ func (r *Repository) UpdateTenant(ctx context.Context, id string, req *UpdateTen
 // ListTenants lists tenants with filters
 func (r *Repository) ListTenants(ctx context.Context, req *ListTenantsRequest) ([]*Tenant, int, error) {
 	query := `
-		SELECT id, name, display_name, description, contact_email, contact_phone,
-		       status, gpu_quota, storage_quota_gb, user_limit, created_at, updated_at
+		SELECT id, name, contact_email, gpu_quota, storage_quota_gb,
+		       status, metadata, created_at, updated_at
 		FROM tenants
 		WHERE 1=1
 	`
@@ -157,10 +153,9 @@ func (r *Repository) ListTenants(ctx context.Context, req *ListTenantsRequest) (
 	for rows.Next() {
 		tenant := &Tenant{}
 		err := rows.Scan(
-			&tenant.ID, &tenant.Name, &tenant.DisplayName, &tenant.Description,
-			&tenant.ContactEmail, &tenant.ContactPhone, &tenant.Status,
-			&tenant.GPUQuota, &tenant.StorageQuotaGB, &tenant.UserLimit,
-			&tenant.CreatedAt, &tenant.UpdatedAt,
+			&tenant.ID, &tenant.Name, &tenant.ContactEmail,
+			&tenant.GPUQuota, &tenant.StorageQuotaGB, &tenant.Status,
+			&tenant.Metadata, &tenant.CreatedAt, &tenant.UpdatedAt,
 		)
 		if err != nil {
 			return nil, 0, err
@@ -175,19 +170,22 @@ func (r *Repository) ListTenants(ctx context.Context, req *ListTenantsRequest) (
 func (r *Repository) CreateUser(ctx context.Context, user *User, passwordHash string) error {
 	query := `
 		INSERT INTO users (
-			id, tenant_id, username, email, password_hash, full_name, phone_number,
-			status, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			id, tenant_id, username, email, password_hash,
+			status, metadata, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
 
 	user.ID = uuid.New().String()
 	user.Status = "active"
+	if user.Metadata == "" {
+		user.Metadata = "{}"
+	}
 	user.CreatedAt = time.Now()
 	user.UpdatedAt = time.Now()
 
 	_, err := r.db.ExecContext(ctx, query,
 		user.ID, user.TenantID, user.Username, user.Email, passwordHash,
-		user.FullName, user.PhoneNumber, user.Status, user.CreatedAt, user.UpdatedAt,
+		user.Status, user.Metadata, user.CreatedAt, user.UpdatedAt,
 	)
 
 	return err
@@ -196,8 +194,8 @@ func (r *Repository) CreateUser(ctx context.Context, user *User, passwordHash st
 // GetUser retrieves a user by ID
 func (r *Repository) GetUser(ctx context.Context, tenantID, userID string) (*User, error) {
 	query := `
-		SELECT id, tenant_id, username, email, full_name, phone_number,
-		       status, last_login_at, created_at, updated_at
+		SELECT id, tenant_id, username, email, status, metadata,
+		       last_login_at, created_at, updated_at
 		FROM users
 		WHERE id = $1 AND tenant_id = $2
 	`
@@ -205,8 +203,8 @@ func (r *Repository) GetUser(ctx context.Context, tenantID, userID string) (*Use
 	user := &User{}
 	err := r.db.QueryRowContext(ctx, query, userID, tenantID).Scan(
 		&user.ID, &user.TenantID, &user.Username, &user.Email,
-		&user.FullName, &user.PhoneNumber, &user.Status,
-		&user.LastLoginAt, &user.CreatedAt, &user.UpdatedAt,
+		&user.Status, &user.Metadata, &user.LastLoginAt,
+		&user.CreatedAt, &user.UpdatedAt,
 	)
 
 	if err == sql.ErrNoRows {
@@ -221,16 +219,13 @@ func (r *Repository) UpdateUser(ctx context.Context, tenantID, userID string, re
 	query := `
 		UPDATE users
 		SET email = COALESCE(NULLIF($1, ''), email),
-		    full_name = COALESCE(NULLIF($2, ''), full_name),
-		    phone_number = COALESCE(NULLIF($3, ''), phone_number),
-		    status = COALESCE(NULLIF($4, ''), status),
-		    updated_at = $5
-		WHERE id = $6 AND tenant_id = $7
+		    status = COALESCE(NULLIF($2, ''), status),
+		    updated_at = $3
+		WHERE id = $4 AND tenant_id = $5
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
-		req.Email, req.FullName, req.PhoneNumber, req.Status,
-		time.Now(), userID, tenantID,
+		req.Email, req.Status, time.Now(), userID, tenantID,
 	)
 
 	return err
@@ -246,8 +241,8 @@ func (r *Repository) DeleteUser(ctx context.Context, tenantID, userID string) er
 // ListUsers lists users with filters
 func (r *Repository) ListUsers(ctx context.Context, tenantID string, req *ListUsersRequest) ([]*User, int, error) {
 	query := `
-		SELECT id, tenant_id, username, email, full_name, phone_number,
-		       status, last_login_at, created_at, updated_at
+		SELECT id, tenant_id, username, email, status, metadata,
+		       last_login_at, created_at, updated_at
 		FROM users
 		WHERE tenant_id = $1
 	`
@@ -309,8 +304,8 @@ func (r *Repository) ListUsers(ctx context.Context, tenantID string, req *ListUs
 		user := &User{}
 		err := rows.Scan(
 			&user.ID, &user.TenantID, &user.Username, &user.Email,
-			&user.FullName, &user.PhoneNumber, &user.Status,
-			&user.LastLoginAt, &user.CreatedAt, &user.UpdatedAt,
+			&user.Status, &user.Metadata, &user.LastLoginAt,
+			&user.CreatedAt, &user.UpdatedAt,
 		)
 		if err != nil {
 			return nil, 0, err
@@ -325,18 +320,17 @@ func (r *Repository) ListUsers(ctx context.Context, tenantID string, req *ListUs
 func (r *Repository) CreateRole(ctx context.Context, role *Role) error {
 	query := `
 		INSERT INTO roles (
-			id, tenant_id, name, description, is_system, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			id, tenant_id, name, description, is_system, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
 	role.ID = uuid.New().String()
 	role.IsSystem = false
 	role.CreatedAt = time.Now()
-	role.UpdatedAt = time.Now()
 
 	_, err := r.db.ExecContext(ctx, query,
 		role.ID, role.TenantID, role.Name, role.Description,
-		role.IsSystem, role.CreatedAt, role.UpdatedAt,
+		role.IsSystem, role.CreatedAt,
 	)
 
 	return err
@@ -345,7 +339,7 @@ func (r *Repository) CreateRole(ctx context.Context, role *Role) error {
 // GetRole retrieves a role by ID
 func (r *Repository) GetRole(ctx context.Context, tenantID, roleID string) (*Role, error) {
 	query := `
-		SELECT id, tenant_id, name, description, is_system, created_at, updated_at
+		SELECT id, tenant_id, name, description, is_system, created_at
 		FROM roles
 		WHERE id = $1 AND tenant_id = $2
 	`
@@ -353,7 +347,7 @@ func (r *Repository) GetRole(ctx context.Context, tenantID, roleID string) (*Rol
 	role := &Role{}
 	err := r.db.QueryRowContext(ctx, query, roleID, tenantID).Scan(
 		&role.ID, &role.TenantID, &role.Name, &role.Description,
-		&role.IsSystem, &role.CreatedAt, &role.UpdatedAt,
+		&role.IsSystem, &role.CreatedAt,
 	)
 
 	if err == sql.ErrNoRows {
@@ -368,13 +362,12 @@ func (r *Repository) UpdateRole(ctx context.Context, tenantID, roleID string, re
 	query := `
 		UPDATE roles
 		SET name = COALESCE(NULLIF($1, ''), name),
-		    description = COALESCE(NULLIF($2, ''), description),
-		    updated_at = $3
-		WHERE id = $4 AND tenant_id = $5 AND is_system = false
+		    description = COALESCE(NULLIF($2, ''), description)
+		WHERE id = $3 AND tenant_id = $4 AND is_system = false
 	`
 
 	_, err := r.db.ExecContext(ctx, query,
-		req.Name, req.Description, time.Now(), roleID, tenantID,
+		req.Name, req.Description, roleID, tenantID,
 	)
 
 	return err
@@ -390,7 +383,7 @@ func (r *Repository) DeleteRole(ctx context.Context, tenantID, roleID string) er
 // ListRoles lists roles with filters
 func (r *Repository) ListRoles(ctx context.Context, tenantID string, req *ListRolesRequest) ([]*Role, int, error) {
 	query := `
-		SELECT id, tenant_id, name, description, is_system, created_at, updated_at
+		SELECT id, tenant_id, name, description, is_system, created_at
 		FROM roles
 		WHERE tenant_id = $1
 	`
@@ -431,7 +424,7 @@ func (r *Repository) ListRoles(ctx context.Context, tenantID string, req *ListRo
 		role := &Role{}
 		err := rows.Scan(
 			&role.ID, &role.TenantID, &role.Name, &role.Description,
-			&role.IsSystem, &role.CreatedAt, &role.UpdatedAt,
+			&role.IsSystem, &role.CreatedAt,
 		)
 		if err != nil {
 			return nil, 0, err

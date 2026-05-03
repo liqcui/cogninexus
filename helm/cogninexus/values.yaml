@@ -1,0 +1,513 @@
+# CogniNexus Helm Chart Values
+# This file contains the default configuration values for the CogniNexus platform
+
+# Global settings
+global:
+  environment: production
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+
+# Namespace configuration
+namespace:
+  create: true
+  name: cogninexus-prod
+
+# API Gateway configuration
+apiGateway:
+  enabled: true
+  replicaCount: 3
+  
+  image:
+    repository: cogninexus/api-gateway
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8000
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+  
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  
+  config:
+    timeout: 30
+    retry: 3
+    corsEnabled: true
+    corsOrigins:
+      - "http://localhost:3000"
+      - "https://console.cogninexus.com"
+
+# ============================================================
+# Platform Service (Consolidated: Auth + Tenant + Settings)
+# ============================================================
+platformService:
+  enabled: true
+  replicaCount: 3
+
+  image:
+    repository: cogninexus/platform-service
+    tag: "0.2.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 8081
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+  config:
+    jwtExpiration: 15  # minutes
+    refreshExpiration: 7  # days
+    passwordBcryptCost: 12
+
+# ============================================================
+# Deprecated Services (kept for backward compatibility)
+# Will be removed in v0.3.0
+# ============================================================
+
+# Auth Service configuration (DEPRECATED - use platformService)
+authService:
+  enabled: false  # Disabled by default, use platformService instead
+  replicaCount: 2
+
+  image:
+    repository: cogninexus/auth-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 8081
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  config:
+    jwtExpiration: 15  # minutes
+    refreshExpiration: 7  # days
+    passwordBcryptCost: 12
+
+# Tenant Service configuration (DEPRECATED - use platformService)
+tenantService:
+  enabled: false  # Disabled by default, use platformService instead
+  replicaCount: 2
+
+  image:
+    repository: cogninexus/tenant-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 8088
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Settings Service configuration (DEPRECATED - use platformService)
+settingsService:
+  enabled: false  # Disabled by default, use platformService instead
+  replicaCount: 2
+
+  image:
+    repository: cogninexus/settings-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 8089
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# GPU Resource Service configuration
+gpuResourceService:
+  enabled: true
+  replicaCount: 3
+  
+  image:
+    repository: cogninexus/gpu-resource-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8082
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+# Workflow Service configuration
+workflowService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/workflow-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8080
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+# Job Manager Service configuration
+jobManagerService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/job-manager-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8084
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+# Billing Service configuration
+billingService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/billing-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8085
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Monitor Service configuration
+monitorService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/monitor-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8086
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Scheduler Service configuration
+schedulerService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/scheduler-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8087
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+# Tenant Service configuration
+tenantService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/tenant-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8088
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Dashboard Service configuration
+dashboardService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/dashboard-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8083
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Settings Service configuration
+settingsService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/settings-service
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8089
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Frontend configuration
+frontend:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: cogninexus/frontend
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 3000
+  
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: nginx
+  
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+  
+  hosts:
+    - host: api.cogninexus.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: api-gateway
+          port: 8000
+    
+    - host: console.cogninexus.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: frontend
+          port: 3000
+  
+  tls:
+    - secretName: cogninexus-tls
+      hosts:
+        - api.cogninexus.com
+        - console.cogninexus.com
+
+# PostgreSQL configuration (using Bitnami chart)
+postgresql:
+  enabled: true
+  auth:
+    username: postgres
+    password: ""  # Set via --set or secrets
+    database: cogninexus
+  
+  primary:
+    persistence:
+      enabled: true
+      storageClass: ""
+      size: 100Gi
+    
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+
+# Redis configuration (using Bitnami chart)
+redis:
+  enabled: true
+  architecture: replication
+  auth:
+    enabled: true
+    password: ""  # Set via --set or secrets
+  
+  master:
+    persistence:
+      enabled: true
+      storageClass: ""
+      size: 20Gi
+    
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 2Gi
+  
+  replica:
+    replicaCount: 2
+    persistence:
+      enabled: true
+      size: 20Gi
+
+# Consul configuration (using HashiCorp chart)
+consul:
+  enabled: false  # Optional - for service discovery
+  server:
+    replicas: 3
+    storage: 10Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+# Service Account configuration
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+# RBAC configuration
+rbac:
+  create: true
+
+# Network Policies
+networkPolicies:
+  enabled: false  # Enable for production
+
+# Pod Security
+podSecurityPolicy:
+  enabled: false
+  
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Monitoring configuration
+monitoring:
+  enabled: false  # Enable for production
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+
+# GPU Operator (for GPU scheduling)
+gpuOperator:
+  enabled: false  # Enable if you have GPU nodes
+  namespace: gpu-operator-resources

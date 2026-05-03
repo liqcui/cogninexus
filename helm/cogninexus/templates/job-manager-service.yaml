@@ -1,0 +1,19 @@
+{{- if .Values.jobUmanagerService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-job-manager-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: job-manager-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.jobUmanagerService.service.type }}
+  ports:
+  - port: 8084
+    targetPort: http
+    name: http
+  selector:
+    app: job-manager-service
+    release: {{ .Release.Name }}
+{{- end }}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	_ "github.com/lib/pq"
 	"go.uber.org/zap"
 
@@ -28,36 +29,58 @@ type PostgresConfig struct {
 // PostgresClient wraps the PostgreSQL database connection
 type PostgresClient struct {
 	DB     *sql.DB
+	DBX    *sqlx.DB
 	logger *zap.Logger
+}
+
+// DB is an alias for PostgresClient for backward compatibility
+type DB = PostgresClient
+
+// Config is an alias for PostgresConfig
+type Config = PostgresConfig
+
+// NewDB creates a new database connection (alias for NewPostgresClient)
+func NewDB(cfg *Config) (*DB, error) {
+	return NewPostgresClient(*cfg)
 }
 
 // NewPostgresClient creates a new PostgreSQL client
 func NewPostgresClient(cfg PostgresConfig) (*PostgresClient, error) {
-	dsn := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.DBName, cfg.SSLMode,
-	)
+	// Build DSN with proper escaping for empty password
+	var dsn string
+	if cfg.Password == "" {
+		dsn = fmt.Sprintf(
+			"host=%s port=%d user=%s dbname=%s sslmode=%s search_path=public",
+			cfg.Host, cfg.Port, cfg.User, cfg.DBName, cfg.SSLMode,
+		)
+	} else {
+		dsn = fmt.Sprintf(
+			"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s search_path=public",
+			cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.DBName, cfg.SSLMode,
+		)
+	}
 
-	db, err := sql.Open("postgres", dsn)
+	dbx, err := sqlx.Open("postgres", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
 	// Set connection pool settings
-	db.SetMaxOpenConns(cfg.MaxOpenConns)
-	db.SetMaxIdleConns(cfg.MaxIdleConns)
-	db.SetConnMaxLifetime(time.Duration(cfg.ConnMaxLifetime) * time.Second)
+	dbx.SetMaxOpenConns(cfg.MaxOpenConns)
+	dbx.SetMaxIdleConns(cfg.MaxIdleConns)
+	dbx.SetConnMaxLifetime(time.Duration(cfg.ConnMaxLifetime) * time.Second)
 
 	// Ping to verify connection
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := db.PingContext(ctx); err != nil {
+	if err := dbx.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
 	client := &PostgresClient{
-		DB:     db,
+		DB:     dbx.DB,
+		DBX:    dbx,
 		logger: logger.Get().With(zap.String("component", "postgres")),
 	}
 
@@ -175,4 +198,21 @@ func (c *PostgresClient) Query(ctx context.Context, query string, args ...interf
 	)
 
 	return rows, nil
+}
+
+// Get executes a query and scans the result into dest (single row)
+// Uses sqlx for automatic struct scanning
+func (c *PostgresClient) Get(dest interface{}, query string, args ...interface{}) error {
+	return c.DBX.Get(dest, query, args...)
+}
+
+// Select executes a query and scans multiple rows into dest
+// Uses sqlx for automatic struct scanning
+func (c *PostgresClient) Select(dest interface{}, query string, args ...interface{}) error {
+	return c.DBX.Select(dest, query, args...)
+}
+
+// Exec executes a query without returning rows
+func (c *PostgresClient) Exec(query string, args ...interface{}) (sql.Result, error) {
+	return c.DBX.Exec(query, args...)
 }

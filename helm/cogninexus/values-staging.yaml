@@ -1,0 +1,213 @@
+# Staging environment values for CogniNexus
+# Override default values.yaml with staging-specific settings
+
+global:
+  environment: staging
+  imageRegistry: "registry.cogninexus.io/"
+  imagePullPolicy: Always
+  storageClass: fast-ssd
+
+# Moderate resource allocation for staging
+apiGateway:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+
+authService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+gpuResourceService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+workflowService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+jobManagerService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+billingService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+monitorService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+schedulerService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 1Gi
+
+tenantService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+dashboardService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+settingsService:
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+
+# PostgreSQL - HA setup with replica
+postgresql:
+  enabled: true
+  replicaCount: 2
+  persistence:
+    enabled: true
+    size: 50Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  metrics:
+    enabled: true
+
+# Redis - cluster mode
+redis:
+  enabled: true
+  architecture: cluster
+  cluster:
+    nodes: 3
+  persistence:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+  metrics:
+    enabled: true
+
+# Consul - 3 servers for HA
+consul:
+  enabled: true
+  server:
+    replicas: 3
+    storage: 10Gi
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 512Mi
+
+# Ingress with TLS
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+  hosts:
+    - host: staging.cogninexus.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: cogninexus-staging-tls
+      hosts:
+        - staging.cogninexus.io
+
+# Monitoring enabled
+prometheus:
+  enabled: true
+  retention: 15d
+  storage: 50Gi
+
+grafana:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 10Gi
+
+# GPU support enabled
+gpu:
+  enabled: true
+  operator:
+    enabled: true
+    dcgmExporter:
+      enabled: true
+  resourceLimits:
+    nvidia.com/gpu: 8

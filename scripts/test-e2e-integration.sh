@@ -42,7 +42,7 @@ print_step() {
     echo -e "${YELLOW}▶${NC} $1"
 }
 
-print_header "GPUkubeAI End-to-End Integration Test"
+print_header "CogniNexus End-to-End Integration Test"
 echo "Testing complete workflow from job submission to GPU allocation"
 echo ""
 

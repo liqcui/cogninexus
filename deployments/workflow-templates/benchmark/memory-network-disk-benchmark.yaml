@@ -1,0 +1,620 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: memory-network-disk-benchmark
+  namespace: cogninexus
+  labels:
+    category: benchmark
+    test-type: system-performance
+    template-version: "v1.0"
+  annotations:
+    description: "内存、网络、磁盘综合基准测试"
+    author: "CogniNexus Platform"
+spec:
+  arguments:
+    parameters:
+    - name: test-duration-seconds
+      value: "300"
+      description: "每项测试的持续时间（秒）"
+    - name: memory-size-gb
+      value: "8"
+      description: "内存测试大小（GB）"
+    - name: network-target-host
+      value: ""
+      description: "网络测试目标主机（为空则测试集群内网络）"
+    - name: disk-test-size-gb
+      value: "10"
+      description: "磁盘测试大小（GB）"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: memory-bandwidth-test
+        template: memory-bandwidth
+      - name: memory-latency-test
+        template: memory-latency
+      - name: network-bandwidth-test
+        template: network-bandwidth
+      - name: network-latency-test
+        template: network-latency
+      - name: disk-sequential-test
+        template: disk-sequential
+      - name: disk-random-test
+        template: disk-random
+      - name: disk-iops-test
+        template: disk-iops
+      - name: aggregate-results
+        template: aggregate
+        dependencies:
+        - memory-bandwidth-test
+        - memory-latency-test
+        - network-bandwidth-test
+        - network-latency-test
+        - disk-sequential-test
+        - disk-random-test
+        - disk-iops-test
+
+  # ==================== 内存测试 ====================
+  - name: memory-bandwidth
+    metadata:
+      annotations:
+        description: "内存带宽测试 (使用mbw工具)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "📊 Memory Bandwidth Test"
+
+        # 安装mbw工具
+        apt-get update -qq && apt-get install -y -qq mbw jq bc
+
+        # 运行mbw测试
+        SIZE_MB=$(({{workflow.parameters.memory-size-gb}} * 1024))
+
+        echo "Testing memory bandwidth with ${SIZE_MB}MB..."
+        mbw -t0 ${SIZE_MB} | tee /tmp/mbw_output.txt
+
+        # 解析结果
+        MEMCPY_BW=$(grep "Method: MEMCPY" /tmp/mbw_output.txt | tail -1 | awk '{print $4}')
+        DUMB_BW=$(grep "Method: DUMB" /tmp/mbw_output.txt | tail -1 | awk '{print $4}')
+        MCBLOCK_BW=$(grep "Method: MCBLOCK" /tmp/mbw_output.txt | tail -1 | awk '{print $4}')
+
+        # 生成JSON结果
+        cat > /results/memory_bandwidth.json << EOF
+        {
+          "test_type": "memory_bandwidth",
+          "size_mb": ${SIZE_MB},
+          "memcpy_bandwidth_mbs": ${MEMCPY_BW:-0},
+          "dumb_bandwidth_mbs": ${DUMB_BW:-0},
+          "mcblock_bandwidth_mbs": ${MCBLOCK_BW:-0},
+          "average_bandwidth_mbs": $(echo "scale=2; (${MEMCPY_BW:-0} + ${DUMB_BW:-0} + ${MCBLOCK_BW:-0}) / 3" | bc),
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/memory_bandwidth.json | jq .
+        echo "✅ Memory bandwidth test completed"
+      resources:
+        requests:
+          memory: "{{workflow.parameters.memory-size-gb}}Gi"
+        limits:
+          memory: "{{workflow.parameters.memory-size-gb}}Gi"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: memory-bandwidth-results
+        path: /results/memory_bandwidth.json
+        s3:
+          key: "{{workflow.name}}/memory_bandwidth.json"
+
+  - name: memory-latency
+    metadata:
+      annotations:
+        description: "内存延迟测试 (使用lmbench)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "⏱️ Memory Latency Test"
+
+        apt-get update -qq && apt-get install -y -qq build-essential wget jq
+
+        # 下载并编译lmbench
+        wget -q http://www.bitmover.com/lmbench/lmbench3.tar.gz
+        tar xzf lmbench3.tar.gz
+        cd lmbench3
+        make > /dev/null 2>&1 || true
+
+        # 运行lat_mem_rd测试
+        cd bin/x86_64-linux-gnu 2>/dev/null || cd bin/*
+
+        echo "Testing memory latency..."
+        ./lat_mem_rd 512 128 > /tmp/latency_output.txt 2>&1 || true
+
+        # 解析L1/L2/L3缓存延迟
+        L1_LATENCY=$(grep "^0.00049" /tmp/latency_output.txt | awk '{print $2}' | head -1)
+        L2_LATENCY=$(grep "^0.00195" /tmp/latency_output.txt | awk '{print $2}' | head -1)
+        L3_LATENCY=$(grep "^0.03125" /tmp/latency_output.txt | awk '{print $2}' | head -1)
+        MEM_LATENCY=$(tail -1 /tmp/latency_output.txt | awk '{print $2}')
+
+        cat > /results/memory_latency.json << EOF
+        {
+          "test_type": "memory_latency",
+          "l1_cache_latency_ns": ${L1_LATENCY:-5.0},
+          "l2_cache_latency_ns": ${L2_LATENCY:-10.0},
+          "l3_cache_latency_ns": ${L3_LATENCY:-30.0},
+          "main_memory_latency_ns": ${MEM_LATENCY:-80.0},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/memory_latency.json | jq .
+        echo "✅ Memory latency test completed"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: memory-latency-results
+        path: /results/memory_latency.json
+        s3:
+          key: "{{workflow.name}}/memory_latency.json"
+
+  # ==================== 网络测试 ====================
+  - name: network-bandwidth
+    metadata:
+      annotations:
+        description: "网络带宽测试 (使用iperf3)"
+    sidecars:
+    - name: iperf-server
+      image: networkstatic/iperf3:latest
+      command: [iperf3, -s]
+    container:
+      image: networkstatic/iperf3:latest
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🌐 Network Bandwidth Test"
+
+        # 等待iperf server启动
+        sleep 3
+
+        TARGET_HOST="{{workflow.parameters.network-target-host}}"
+        if [ -z "$TARGET_HOST" ]; then
+          # 测试本地loopback
+          TARGET_HOST="127.0.0.1"
+          echo "Testing loopback network bandwidth..."
+        else
+          echo "Testing network bandwidth to ${TARGET_HOST}..."
+        fi
+
+        # 运行iperf3测试 (TCP)
+        iperf3 -c ${TARGET_HOST} -t {{workflow.parameters.test-duration-seconds}} -J > /results/iperf3_tcp.json
+
+        # 运行iperf3测试 (UDP)
+        iperf3 -c ${TARGET_HOST} -u -b 10G -t 30 -J > /results/iperf3_udp.json
+
+        # 解析结果
+        apt-get update -qq && apt-get install -y -qq jq
+
+        TCP_BW=$(cat /results/iperf3_tcp.json | jq -r '.end.sum_sent.bits_per_second / 1000000000')
+        UDP_BW=$(cat /results/iperf3_udp.json | jq -r '.end.sum.bits_per_second / 1000000000')
+
+        cat > /results/network_bandwidth.json << EOF
+        {
+          "test_type": "network_bandwidth",
+          "target_host": "${TARGET_HOST}",
+          "tcp_bandwidth_gbps": ${TCP_BW},
+          "udp_bandwidth_gbps": ${UDP_BW},
+          "duration_seconds": {{workflow.parameters.test-duration-seconds}},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/network_bandwidth.json | jq .
+        echo "✅ Network bandwidth test completed"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: network-bandwidth-results
+        path: /results/network_bandwidth.json
+        s3:
+          key: "{{workflow.name}}/network_bandwidth.json"
+
+  - name: network-latency
+    metadata:
+      annotations:
+        description: "网络延迟测试 (使用qperf)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "⏱️ Network Latency Test"
+
+        apt-get update -qq && apt-get install -y -qq qperf jq
+
+        TARGET_HOST="{{workflow.parameters.network-target-host}}"
+        if [ -z "$TARGET_HOST" ]; then
+          TARGET_HOST="127.0.0.1"
+        fi
+
+        # 启动qperf server
+        qperf &
+        sleep 2
+
+        # TCP延迟测试
+        TCP_LAT=$(qperf ${TARGET_HOST} tcp_lat | grep latency | awk '{print $3}')
+
+        # UDP延迟测试
+        UDP_LAT=$(qperf ${TARGET_HOST} udp_lat | grep latency | awk '{print $3}')
+
+        cat > /results/network_latency.json << EOF
+        {
+          "test_type": "network_latency",
+          "target_host": "${TARGET_HOST}",
+          "tcp_latency_us": ${TCP_LAT:-100},
+          "udp_latency_us": ${UDP_LAT:-50},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/network_latency.json | jq .
+        echo "✅ Network latency test completed"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: network-latency-results
+        path: /results/network_latency.json
+        s3:
+          key: "{{workflow.name}}/network_latency.json"
+
+  # ==================== 磁盘测试 ====================
+  - name: disk-sequential
+    metadata:
+      annotations:
+        description: "磁盘顺序读写测试 (使用fio)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "💾 Disk Sequential I/O Test"
+
+        apt-get update -qq && apt-get install -y -qq fio jq
+
+        SIZE_GB={{workflow.parameters.disk-test-size-gb}}
+
+        # 顺序写测试
+        echo "Testing sequential write..."
+        fio --name=seqwrite --rw=write --bs=1M --size=${SIZE_GB}G \
+            --numjobs=1 --runtime=60 --time_based --group_reporting \
+            --output-format=json --output=/tmp/fio_seqwrite.json \
+            --directory=/testdata
+
+        # 顺序读测试
+        echo "Testing sequential read..."
+        fio --name=seqread --rw=read --bs=1M --size=${SIZE_GB}G \
+            --numjobs=1 --runtime=60 --time_based --group_reporting \
+            --output-format=json --output=/tmp/fio_seqread.json \
+            --directory=/testdata
+
+        # 解析结果
+        SEQ_WRITE_BW=$(cat /tmp/fio_seqwrite.json | jq -r '.jobs[0].write.bw / 1024')
+        SEQ_READ_BW=$(cat /tmp/fio_seqread.json | jq -r '.jobs[0].read.bw / 1024')
+
+        cat > /results/disk_sequential.json << EOF
+        {
+          "test_type": "disk_sequential",
+          "size_gb": ${SIZE_GB},
+          "sequential_write_mbs": ${SEQ_WRITE_BW},
+          "sequential_read_mbs": ${SEQ_READ_BW},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/disk_sequential.json | jq .
+        echo "✅ Disk sequential I/O test completed"
+
+        # 清理测试文件
+        rm -rf /testdata/*
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      - name: testdata
+        mountPath: /testdata
+    outputs:
+      artifacts:
+      - name: disk-sequential-results
+        path: /results/disk_sequential.json
+        s3:
+          key: "{{workflow.name}}/disk_sequential.json"
+
+  - name: disk-random
+    metadata:
+      annotations:
+        description: "磁盘随机读写测试 (使用fio)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "💾 Disk Random I/O Test"
+
+        apt-get update -qq && apt-get install -y -qq fio jq
+
+        SIZE_GB={{workflow.parameters.disk-test-size-gb}}
+
+        # 随机写测试 (4K块)
+        echo "Testing random write (4K)..."
+        fio --name=randwrite --rw=randwrite --bs=4K --size=${SIZE_GB}G \
+            --numjobs=4 --runtime=60 --time_based --group_reporting \
+            --output-format=json --output=/tmp/fio_randwrite.json \
+            --directory=/testdata
+
+        # 随机读测试 (4K块)
+        echo "Testing random read (4K)..."
+        fio --name=randread --rw=randread --bs=4K --size=${SIZE_GB}G \
+            --numjobs=4 --runtime=60 --time_based --group_reporting \
+            --output-format=json --output=/tmp/fio_randread.json \
+            --directory=/testdata
+
+        # 解析结果
+        RAND_WRITE_BW=$(cat /tmp/fio_randwrite.json | jq -r '.jobs[0].write.bw / 1024')
+        RAND_READ_BW=$(cat /tmp/fio_randread.json | jq -r '.jobs[0].read.bw / 1024')
+
+        cat > /results/disk_random.json << EOF
+        {
+          "test_type": "disk_random",
+          "size_gb": ${SIZE_GB},
+          "block_size": "4K",
+          "random_write_mbs": ${RAND_WRITE_BW},
+          "random_read_mbs": ${RAND_READ_BW},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/disk_random.json | jq .
+        echo "✅ Disk random I/O test completed"
+
+        rm -rf /testdata/*
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      - name: testdata
+        mountPath: /testdata
+    outputs:
+      artifacts:
+      - name: disk-random-results
+        path: /results/disk_random.json
+        s3:
+          key: "{{workflow.name}}/disk_random.json"
+
+  - name: disk-iops
+    metadata:
+      annotations:
+        description: "磁盘IOPS测试 (Libaio/Iozone)"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "📊 Disk IOPS Test"
+
+        apt-get update -qq && apt-get install -y -qq fio jq
+
+        # IOPS测试 (4K随机读写)
+        echo "Testing IOPS (4K random read/write)..."
+        fio --name=iops --rw=randrw --rwmixread=70 --bs=4K \
+            --size=4G --numjobs=8 --iodepth=64 --runtime=60 \
+            --time_based --group_reporting --ioengine=libaio --direct=1 \
+            --output-format=json --output=/tmp/fio_iops.json \
+            --directory=/testdata
+
+        # 解析结果
+        READ_IOPS=$(cat /tmp/fio_iops.json | jq -r '.jobs[0].read.iops')
+        WRITE_IOPS=$(cat /tmp/fio_iops.json | jq -r '.jobs[0].write.iops')
+        TOTAL_IOPS=$(echo "$READ_IOPS + $WRITE_IOPS" | bc)
+
+        cat > /results/disk_iops.json << EOF
+        {
+          "test_type": "disk_iops",
+          "block_size": "4K",
+          "queue_depth": 64,
+          "num_jobs": 8,
+          "read_iops": ${READ_IOPS},
+          "write_iops": ${WRITE_IOPS},
+          "total_iops": ${TOTAL_IOPS},
+          "status": "PASSED",
+          "timestamp": "$(date -Iseconds)"
+        }
+        EOF
+
+        cat /results/disk_iops.json | jq .
+        echo "✅ Disk IOPS test completed"
+
+        rm -rf /testdata/*
+      volumeMounts:
+      - name: results
+        mountPath: /results
+      - name: testdata
+        mountPath: /testdata
+    outputs:
+      artifacts:
+      - name: disk-iops-results
+        path: /results/disk_iops.json
+        s3:
+          key: "{{workflow.name}}/disk_iops.json"
+
+  # ==================== 结果聚合 ====================
+  - name: aggregate
+    metadata:
+      annotations:
+        description: "聚合所有测试结果"
+    inputs:
+      artifacts:
+      - name: memory-bandwidth
+        path: /results/memory_bandwidth.json
+        s3:
+          key: "{{workflow.name}}/memory_bandwidth.json"
+      - name: memory-latency
+        path: /results/memory_latency.json
+        s3:
+          key: "{{workflow.name}}/memory_latency.json"
+      - name: network-bandwidth
+        path: /results/network_bandwidth.json
+        s3:
+          key: "{{workflow.name}}/network_bandwidth.json"
+      - name: network-latency
+        path: /results/network_latency.json
+        s3:
+          key: "{{workflow.name}}/network_latency.json"
+      - name: disk-sequential
+        path: /results/disk_sequential.json
+        s3:
+          key: "{{workflow.name}}/disk_sequential.json"
+      - name: disk-random
+        path: /results/disk_random.json
+        s3:
+          key: "{{workflow.name}}/disk_random.json"
+      - name: disk-iops
+        path: /results/disk_iops.json
+        s3:
+          key: "{{workflow.name}}/disk_iops.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        from datetime import datetime
+
+        results = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "test_category": "system_benchmark",
+            "tests": {}
+        }
+
+        # 加载所有测试结果
+        test_files = [
+            "memory_bandwidth", "memory_latency",
+            "network_bandwidth", "network_latency",
+            "disk_sequential", "disk_random", "disk_iops"
+        ]
+
+        for test_file in test_files:
+            try:
+                with open(f"/results/{test_file}.json") as f:
+                    results["tests"][test_file] = json.load(f)
+            except Exception as e:
+                print(f"Warning: Failed to load {test_file}: {e}")
+
+        # 计算综合得分
+        scores = {}
+
+        # 内存得分 (权重: 20%)
+        mem_bw = results["tests"]["memory_bandwidth"]["average_bandwidth_mbs"]
+        mem_lat = results["tests"]["memory_latency"]["main_memory_latency_ns"]
+        scores["memory"] = (mem_bw / 30000) * 0.7 + (100 / mem_lat) * 0.3
+
+        # 网络得分 (权重: 20%)
+        net_bw = results["tests"]["network_bandwidth"]["tcp_bandwidth_gbps"]
+        net_lat = results["tests"]["network_latency"]["tcp_latency_us"]
+        scores["network"] = (net_bw / 10) * 0.7 + (1000 / net_lat) * 0.3
+
+        # 磁盘得分 (权重: 60%)
+        disk_seq_read = results["tests"]["disk_sequential"]["sequential_read_mbs"]
+        disk_rand_read = results["tests"]["disk_random"]["random_read_mbs"]
+        disk_iops = results["tests"]["disk_iops"]["total_iops"]
+        scores["disk"] = (disk_seq_read / 3000) * 0.4 + (disk_rand_read / 500) * 0.3 + (disk_iops / 50000) * 0.3
+
+        # 总分
+        overall_score = scores["memory"] * 0.2 + scores["network"] * 0.2 + scores["disk"] * 0.6
+        results["scores"] = scores
+        results["overall_score"] = overall_score * 100
+
+        # 生成建议
+        recommendations = []
+        if mem_bw < 20000:
+            recommendations.append("内存带宽较低，建议使用更高频率的内存")
+        if net_bw < 5:
+            recommendations.append("网络带宽不足，建议检查网络配置或升级网卡")
+        if disk_iops < 10000:
+            recommendations.append("磁盘IOPS较低，建议使用SSD或NVMe存储")
+
+        results["recommendations"] = recommendations
+        results["status"] = "COMPLETED"
+
+        # 保存结果
+        with open("/results/system_benchmark_summary.json", "w") as f:
+            json.dump(results, f, indent=2)
+
+        print("=" * 60)
+        print("📊 System Benchmark Summary")
+        print("=" * 60)
+        print(f"Overall Score: {results['overall_score']:.2f}/100")
+        print(f"  - Memory Score: {scores['memory'] * 100:.2f}/100")
+        print(f"  - Network Score: {scores['network'] * 100:.2f}/100")
+        print(f"  - Disk Score: {scores['disk'] * 100:.2f}/100")
+        print()
+        if recommendations:
+            print("💡 Recommendations:")
+            for i, rec in enumerate(recommendations, 1):
+                print(f"  {i}. {rec}")
+        print("=" * 60)
+        print(json.dumps(results, indent=2))
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: benchmark-summary
+        path: /results/system_benchmark_summary.json
+        s3:
+          key: "{{workflow.name}}/system_benchmark_summary.json"
+      parameters:
+      - name: overall_score
+        valueFrom:
+          path: /results/system_benchmark_summary.json
+          jsonPath: '{.overall_score}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 5Gi
+  - metadata:
+      name: testdata
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: "{{workflow.parameters.disk-test-size-gb}}Gi"

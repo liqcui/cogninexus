@@ -106,7 +106,7 @@ func (pm *PodManager) CreatePodForJob(ctx context.Context, job *Job) (*corev1.Po
 			Name:      podName,
 			Namespace: job.Namespace,
 			Labels: map[string]string{
-				"app":       "gpukubeai-job",
+				"app":       "cogninexus-job",
 				"job-id":    job.ID,
 				"job-name":  job.Name,
 				"job-type":  string(job.Type),
@@ -114,9 +114,9 @@ func (pm *PodManager) CreatePodForJob(ctx context.Context, job *Job) (*corev1.Po
 				"user-id":   job.UserID,
 			},
 			Annotations: map[string]string{
-				"gpukubeai.io/job-id":   job.ID,
-				"gpukubeai.io/tenant":   job.TenantID,
-				"gpukubeai.io/priority": fmt.Sprintf("%d", job.Priority),
+				"cogninexus.io/job-id":   job.ID,
+				"cogninexus.io/tenant":   job.TenantID,
+				"cogninexus.io/priority": fmt.Sprintf("%d", job.Priority),
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -314,7 +314,7 @@ func (pm *PodManager) CreateNotebookPod(ctx context.Context, job *Job, config *N
 			Name:      podName,
 			Namespace: job.Namespace,
 			Labels: map[string]string{
-				"app":      "gpukubeai-notebook",
+				"app":      "cogninexus-notebook",
 				"job-id":   job.ID,
 				"job-type": string(job.Type),
 			},

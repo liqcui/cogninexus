@@ -1,0 +1,257 @@
+# CogniNexus Service Registry
+# 服务注册中心 - 统一管理所有服务的端口分配和配置
+#
+# 使用说明：
+# 1. 添加新服务前，先在此文件中注册端口
+# 2. 端口范围分配：
+#    - 3000-3999: 前端服务
+#    - 8000-8999: HTTP API服务
+#    - 9000-9999: gRPC服务
+#    - 5000-5999: 数据库和缓存
+#    - 6000-6999: 消息队列
+#    - 10000+:    其他服务
+
+# 前端服务 (3000-3999)
+frontend:
+  - name: web-ui
+    port: 3000
+    protocol: http
+    description: Next.js前端应用
+    status: active
+    command: "cd web && npm run dev"
+    health_check: "http://localhost:3000"
+
+# 后端HTTP服务 (8000-8999)
+backend:
+  # 核心API网关
+  - name: dashboard-service
+    port: 8080
+    protocol: http
+    description: Dashboard服务 & API网关
+    status: active
+    command: "env DB_NAME=workflow_db DB_PASSWORD='' /tmp/cogninexus-bin/dashboard-service"
+    health_check: "http://localhost:8080/health"
+    routes:
+      - path: "/api/dashboard/*"
+        description: "Dashboard统计信息"
+      - path: "/api/gpu/*"
+        description: "GPU资源信息"
+      - path: "/api/v1/*"
+        description: "代理到workflow-service"
+        proxy_to: "http://localhost:8081"
+
+  - name: workflow-service
+    port: 8081
+    protocol: http
+    description: 工作流管理服务
+    status: active
+    command: "/tmp/cogninexus-bin/workflow-service"
+    config_file: "configs/config.yaml"
+    health_check: "http://localhost:8081/health"
+    routes:
+      - path: "/api/v1/workflows/*"
+        description: "工作流管理"
+      - path: "/api/v1/workflow/wizard/*"
+        description: "工作流向导"
+      - path: "/api/v1/settings/*"
+        description: "LLM设置"
+
+  - name: auth-service
+    port: 8082
+    protocol: http
+    description: 认证授权服务
+    status: planned
+    command: "/tmp/cogninexus-bin/auth-service"
+    health_check: "http://localhost:8082/health"
+    routes:
+      - path: "/api/v1/auth/*"
+        description: "用户认证"
+
+  - name: gpu-resource-service
+    port: 8083
+    protocol: http
+    description: GPU资源管理服务
+    status: planned
+    command: "/tmp/cogninexus-bin/gpu-resource-service"
+    health_check: "http://localhost:8083/health"
+
+  - name: job-manager-service
+    port: 8084
+    protocol: http
+    description: 任务管理服务
+    status: planned
+    command: "/tmp/cogninexus-bin/job-manager-service"
+    health_check: "http://localhost:8084/health"
+
+  - name: scheduler-service
+    port: 8085
+    protocol: http
+    description: 调度服务
+    status: planned
+    command: "/tmp/cogninexus-bin/scheduler-service"
+    health_check: "http://localhost:8085/health"
+
+  - name: monitor-service
+    port: 8086
+    protocol: http
+    description: 监控服务
+    status: planned
+    command: "/tmp/cogninexus-bin/monitor-service"
+    health_check: "http://localhost:8086/health"
+
+  - name: billing-service
+    port: 8087
+    protocol: http
+    description: 计费服务
+    status: planned
+    command: "/tmp/cogninexus-bin/billing-service"
+    health_check: "http://localhost:8087/health"
+
+  - name: tenant-service
+    port: 8088
+    protocol: http
+    description: 租户管理服务
+    status: planned
+    command: "/tmp/cogninexus-bin/tenant-service"
+    health_check: "http://localhost:8088/health"
+
+  - name: audit-service
+    port: 8089
+    protocol: http
+    description: 审计日志服务
+    status: planned
+    command: "/tmp/cogninexus-bin/audit-service"
+    health_check: "http://localhost:8089/health"
+
+  - name: ai-gateway-service
+    port: 8090
+    protocol: http
+    description: AI网关服务
+    status: planned
+    command: "/tmp/cogninexus-bin/ai-gateway-service"
+    health_check: "http://localhost:8090/health"
+
+# gRPC服务 (9000-9999)
+grpc:
+  - name: workflow-service-grpc
+    port: 9090
+    protocol: grpc
+    description: 工作流服务gRPC接口
+    status: active
+    config_file: "configs/config.yaml"
+
+  - name: auth-service-grpc
+    port: 9091
+    protocol: grpc
+    description: 认证服务gRPC接口
+    status: planned
+
+  - name: gpu-resource-service-grpc
+    port: 9092
+    protocol: grpc
+    description: GPU资源服务gRPC接口
+    status: planned
+
+# 数据库和缓存 (5000-5999)
+storage:
+  - name: postgresql
+    port: 5432
+    protocol: tcp
+    description: PostgreSQL数据库
+    status: active
+    deployment: kubernetes
+    namespace: postgresql
+    service_type: ClusterIP
+    databases:
+      - workflow_db
+      - auth_db
+      - billing_db
+
+  - name: redis
+    port: 6379
+    protocol: tcp
+    description: Redis缓存
+    status: active
+    deployment: kubernetes
+    namespace: default
+
+# 消息队列 (6000-6999)
+messaging:
+  - name: nats
+    port: 4222
+    protocol: tcp
+    description: NATS消息队列
+    status: planned
+
+  - name: kafka
+    port: 9094
+    protocol: tcp
+    description: Kafka消息队列
+    status: planned
+
+# 服务发现和配置 (8500+)
+infrastructure:
+  - name: consul
+    port: 8500
+    protocol: http
+    description: Consul服务发现
+    status: planned
+    health_check: "http://localhost:8500/v1/health"
+
+  - name: prometheus
+    port: 9093
+    protocol: http
+    description: Prometheus监控
+    status: planned
+    health_check: "http://localhost:9093/-/healthy"
+
+  - name: grafana
+    port: 3001
+    protocol: http
+    description: Grafana可视化
+    status: planned
+    health_check: "http://localhost:3001/api/health"
+
+# Kubernetes相关服务
+kubernetes:
+  - name: argo-workflows
+    namespace: argo
+    port: 2746
+    protocol: http
+    description: Argo Workflows UI
+    status: active
+
+  - name: dcgm-exporter
+    namespace: gpu-operator
+    port: 9400
+    protocol: http
+    description: NVIDIA DCGM Exporter
+    status: planned
+
+# 外部LLM服务
+external:
+  - name: ollama
+    port: 11434
+    protocol: http
+    description: Ollama本地LLM服务
+    status: optional
+    health_check: "http://localhost:11434/api/tags"
+
+# 端口分配摘要
+#
+# 已分配：
+# 3000 - web-ui (前端)
+# 5432 - postgresql
+# 6379 - redis
+# 8080 - dashboard-service (API网关)
+# 8081 - workflow-service
+# 8090 - ai-gateway-service
+# 9090 - workflow-service-grpc
+# 11434 - ollama (外部)
+#
+# 保留待分配：
+# 8082-8089 - 其他后端服务
+# 9091-9099 - 其他gRPC服务
+# 3001 - grafana
+# 8500 - consul
+# 4222 - nats

@@ -155,3 +155,23 @@ func InsufficientGPUs(requested, available int) *AppError {
 	return New(ErrCodeInsufficientGPUs,
 		fmt.Sprintf("insufficient GPUs: requested %d, available %d", requested, available))
 }
+
+// NewDatabaseError creates a database error
+func NewDatabaseError(message string, err error) *AppError {
+	return Wrap(ErrCodeInternal, fmt.Sprintf("database error: %s", message), err)
+}
+
+// NewValidationError creates a validation error
+func NewValidationError(message string) *AppError {
+	return New(ErrCodeInvalidRequest, message)
+}
+
+// NewInternalError creates an internal error
+func NewInternalError(message string, err error) *AppError {
+	return Wrap(ErrCodeInternal, message, err)
+}
+
+// NewNotFoundError creates a not found error
+func NewNotFoundError(resource string) *AppError {
+	return New(ErrCodeNotFound, fmt.Sprintf("%s not found", resource))
+}

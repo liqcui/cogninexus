@@ -1,631 +1,831 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { Card, Row, Col, Typography, Statistic, Progress, Tag, Space, Table, Button, Modal, Form, Input, Select, InputNumber, message, Tabs, Badge } from 'antd';
 import {
-  Card,
-  Table,
-  Tag,
-  Space,
-  Button,
-  Row,
-  Col,
-  Typography,
-  Tabs,
-  Modal,
-  Form,
-  Input,
-  InputNumber,
-  Select,
-  message,
-  Badge,
-  Tooltip,
-} from 'antd';
-import {
-  DashboardOutlined,
-  BellOutlined,
-  PlusOutlined,
-  ReloadOutlined,
-  WarningOutlined,
   CheckCircleOutlined,
-  CloseCircleOutlined,
+  WarningOutlined,
+  ClockCircleOutlined,
+  ThunderboltOutlined,
+  BellOutlined,
+  SettingOutlined,
+  HistoryOutlined,
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  ExportOutlined,
 } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
-import DashboardLayout from '@/components/DashboardLayout';
-import { monitorService } from '@/services';
-import type { Alert } from '@/types';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import * as echarts from 'echarts';
-import type { EChartsOption } from 'echarts';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import * as echarts from 'echarts/core';
+import { LineChart } from 'echarts/charts';
+import {
+  GridComponent,
+  TooltipComponent,
+  TitleComponent,
+  LegendComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 
-dayjs.extend(relativeTime);
+// Register ECharts components
+echarts.use([
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  TitleComponent,
+  LegendComponent,
+  CanvasRenderer,
+]);
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
+const { TabPane } = Tabs;
+
+interface AlertRule {
+  key: string;
+  name: string;
+  metric: string;
+  condition: string;
+  threshold: number;
+  severity: string;
+  enabled: boolean;
+  notifyChannels: string[];
+}
+
+interface AlertHistory {
+  key: string;
+  timestamp: string;
+  rule: string;
+  severity: string;
+  message: string;
+  status: string;
+  acknowledgedBy?: string;
+}
 
 export default function MonitoringPage() {
-  const [loading, setLoading] = useState(false);
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [alertRules, setAlertRules] = useState<any[]>([]);
-  const [createRuleModalVisible, setCreateRuleModalVisible] = useState(false);
+  const [stats, setStats] = useState({
+    systemAvailability: 99.9,
+    gpuUtilization: 78.5,
+    alertsCount: 3,
+    avgResponseTime: 245,
+  });
+
+  const [alertRules, setAlertRules] = useState<AlertRule[]>([
+    {
+      key: '1',
+      name: 'GPU温度过高',
+      metric: 'gpu_temperature',
+      condition: '>',
+      threshold: 80,
+      severity: 'critical',
+      enabled: true,
+      notifyChannels: ['email', 'webhook'],
+    },
+    {
+      key: '2',
+      name: 'GPU内存使用率',
+      metric: 'gpu_memory_utilization',
+      condition: '>',
+      threshold: 90,
+      severity: 'warning',
+      enabled: true,
+      notifyChannels: ['email'],
+    },
+    {
+      key: '3',
+      name: '磁盘空间不足',
+      metric: 'disk_usage',
+      condition: '>',
+      threshold: 85,
+      severity: 'warning',
+      enabled: true,
+      notifyChannels: ['email', 'slack'],
+    },
+  ]);
+
+  const [alertHistory, setAlertHistory] = useState<AlertHistory[]>([
+    {
+      key: '1',
+      timestamp: '2026-05-07 14:32:15',
+      rule: 'GPU温度过高',
+      severity: 'critical',
+      message: 'GPU 0 温度 85°C 超过阈值 80°C',
+      status: 'acknowledged',
+      acknowledgedBy: 'admin',
+    },
+    {
+      key: '2',
+      timestamp: '2026-05-07 14:15:23',
+      rule: 'GPU内存使用率',
+      severity: 'warning',
+      message: 'GPU 1 内存使用率 92% 超过阈值 90%',
+      status: 'resolved',
+    },
+    {
+      key: '3',
+      timestamp: '2026-05-07 13:45:10',
+      rule: '磁盘空间不足',
+      severity: 'warning',
+      message: '/data 分区使用率 87% 超过阈值 85%',
+      status: 'active',
+    },
+  ]);
+
+  const [ruleModalVisible, setRuleModalVisible] = useState(false);
+  const [editingRule, setEditingRule] = useState<AlertRule | null>(null);
   const [form] = Form.useForm();
 
-  // Chart refs
-  const gpuUtilChartRef = useRef<HTMLDivElement>(null);
-  const gpuMemoryChartRef = useRef<HTMLDivElement>(null);
-  const gpuTempChartRef = useRef<HTMLDivElement>(null);
-  const systemCpuChartRef = useRef<HTMLDivElement>(null);
-
-  const [gpuUtilChart, setGpuUtilChart] = useState<echarts.ECharts | null>(null);
-  const [gpuMemoryChart, setGpuMemoryChart] = useState<echarts.ECharts | null>(null);
-  const [gpuTempChart, setGpuTempChart] = useState<echarts.ECharts | null>(null);
-  const [systemCpuChart, setSystemCpuChart] = useState<echarts.ECharts | null>(null);
-
+  // 从后端API获取监控数据
   useEffect(() => {
-    loadMonitoringData();
-    initCharts();
+    const fetchMonitoringData = async () => {
+      try {
+        const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+        const response = await fetch(`${API_BASE}/api/v1/monitoring/stats`);
+        if (response.ok) {
+          const data = await response.json();
+          setStats({
+            systemAvailability: data.system_availability || 99.9,
+            gpuUtilization: data.gpu_utilization || 78.5,
+            alertsCount: data.alerts_count || 0,
+            avgResponseTime: data.avg_response_time || 245,
+          });
+        }
+      } catch (error) {
+        console.error('Failed to fetch monitoring stats:', error);
+      }
+    };
 
-    // Refresh data every 30 seconds
-    const interval = setInterval(loadMonitoringData, 30000);
+    fetchMonitoringData();
+    const interval = setInterval(fetchMonitoringData, 30000);
     return () => clearInterval(interval);
   }, []);
 
-  const initCharts = () => {
-    if (gpuUtilChartRef.current && !gpuUtilChart) {
-      const chart = echarts.init(gpuUtilChartRef.current);
-      setGpuUtilChart(chart);
-      updateGPUUtilChart(chart);
-    }
-
-    if (gpuMemoryChartRef.current && !gpuMemoryChart) {
-      const chart = echarts.init(gpuMemoryChartRef.current);
-      setGpuMemoryChart(chart);
-      updateGPUMemoryChart(chart);
-    }
-
-    if (gpuTempChartRef.current && !gpuTempChart) {
-      const chart = echarts.init(gpuTempChartRef.current);
-      setGpuTempChart(chart);
-      updateGPUTempChart(chart);
-    }
-
-    if (systemCpuChartRef.current && !systemCpuChart) {
-      const chart = echarts.init(systemCpuChartRef.current);
-      setSystemCpuChart(chart);
-      updateSystemCpuChart(chart);
-    }
+  // GPU利用率趋势图数据
+  const gpuUtilizationOption = {
+    title: {
+      text: 'GPU利用率趋势',
+      left: 'center',
+      textStyle: {
+        fontSize: 14,
+        fontWeight: 'normal',
+      },
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {
+        type: 'cross',
+      },
+    },
+    legend: {
+      data: ['GPU 0', 'GPU 1', 'GPU 2', 'GPU 3'],
+      bottom: 0,
+      textStyle: {
+        fontSize: 12,
+      },
+    },
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '15%',
+      top: '15%',
+      containLabel: true,
+    },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'],
+      axisLabel: {
+        fontSize: 11,
+      },
+    },
+    yAxis: {
+      type: 'value',
+      name: '利用率 (%)',
+      nameTextStyle: {
+        fontSize: 11,
+      },
+      axisLabel: {
+        fontSize: 11,
+        formatter: '{value}%',
+      },
+    },
+    series: [
+      {
+        name: 'GPU 0',
+        type: 'line',
+        smooth: true,
+        data: [45, 52, 61, 78, 85, 72, 68],
+        itemStyle: { color: '#1890ff' },
+        lineStyle: { width: 2 },
+      },
+      {
+        name: 'GPU 1',
+        type: 'line',
+        smooth: true,
+        data: [38, 48, 55, 72, 80, 68, 65],
+        itemStyle: { color: '#52c41a' },
+        lineStyle: { width: 2 },
+      },
+      {
+        name: 'GPU 2',
+        type: 'line',
+        smooth: true,
+        data: [42, 50, 58, 75, 82, 70, 66],
+        itemStyle: { color: '#faad14' },
+        lineStyle: { width: 2 },
+      },
+      {
+        name: 'GPU 3',
+        type: 'line',
+        smooth: true,
+        data: [40, 46, 52, 70, 78, 67, 63],
+        itemStyle: { color: '#722ed1' },
+        lineStyle: { width: 2 },
+      },
+    ],
   };
-
-  const loadMonitoringData = async () => {
-    setLoading(true);
-    try {
-      const [alertsData, rulesData] = await Promise.all([
-        monitorService.listAlerts({ limit: 50 }),
-        monitorService.listAlertRules({ limit: 50 }),
-      ]);
-
-      setAlerts(alertsData.data || []);
-      setAlertRules(rulesData.data || []);
-
-      // Update charts with real data
-      if (gpuUtilChart) updateGPUUtilChart(gpuUtilChart);
-      if (gpuMemoryChart) updateGPUMemoryChart(gpuMemoryChart);
-      if (gpuTempChart) updateGPUTempChart(gpuTempChart);
-      if (systemCpuChart) updateSystemCpuChart(systemCpuChart);
-    } catch (error) {
-      console.error('Failed to load monitoring data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const updateGPUUtilChart = (chart: echarts.ECharts) => {
-    const now = Date.now();
-    const timePoints = Array.from({ length: 20 }, (_, i) => now - (19 - i) * 60000);
-
-    const option: EChartsOption = {
-      title: {
-        text: 'GPU Utilization (%)',
-        left: 'center',
-        textStyle: { fontSize: 14 },
-      },
-      tooltip: {
-        trigger: 'axis',
-        formatter: '{b}<br/>{a}: {c}%',
-      },
-      xAxis: {
-        type: 'category',
-        data: timePoints.map(t => dayjs(t).format('HH:mm')),
-      },
-      yAxis: {
-        type: 'value',
-        max: 100,
-        axisLabel: { formatter: '{value}%' },
-      },
-      series: [
-        {
-          name: 'GPU 0',
-          type: 'line',
-          data: Array.from({ length: 20 }, () => Math.floor(Math.random() * 30 + 60)),
-          smooth: true,
-          itemStyle: { color: '#1890ff' },
-        },
-        {
-          name: 'GPU 1',
-          type: 'line',
-          data: Array.from({ length: 20 }, () => Math.floor(Math.random() * 30 + 55)),
-          smooth: true,
-          itemStyle: { color: '#52c41a' },
-        },
-      ],
-      grid: { left: 50, right: 20, bottom: 40, top: 60 },
-    };
-
-    chart.setOption(option);
-  };
-
-  const updateGPUMemoryChart = (chart: echarts.ECharts) => {
-    const option: EChartsOption = {
-      title: {
-        text: 'GPU Memory Usage (GB)',
-        left: 'center',
-        textStyle: { fontSize: 14 },
-      },
-      tooltip: {
-        trigger: 'axis',
-        formatter: '{b}<br/>{a}: {c} GB',
-      },
-      xAxis: {
-        type: 'category',
-        data: ['GPU 0', 'GPU 1', 'GPU 2', 'GPU 3', 'GPU 4', 'GPU 5', 'GPU 6', 'GPU 7'],
-      },
-      yAxis: {
-        type: 'value',
-        max: 80,
-        axisLabel: { formatter: '{value} GB' },
-      },
-      series: [
-        {
-          name: 'Used',
-          type: 'bar',
-          data: [45, 52, 38, 61, 48, 55, 42, 58],
-          itemStyle: { color: '#1890ff' },
-        },
-        {
-          name: 'Total',
-          type: 'bar',
-          data: [80, 80, 80, 80, 80, 80, 80, 80],
-          itemStyle: { color: '#f0f0f0' },
-        },
-      ],
-      grid: { left: 50, right: 20, bottom: 40, top: 60 },
-    };
-
-    chart.setOption(option);
-  };
-
-  const updateGPUTempChart = (chart: echarts.ECharts) => {
-    const now = Date.now();
-    const timePoints = Array.from({ length: 20 }, (_, i) => now - (19 - i) * 60000);
-
-    const option: EChartsOption = {
-      title: {
-        text: 'GPU Temperature (°C)',
-        left: 'center',
-        textStyle: { fontSize: 14 },
-      },
-      tooltip: {
-        trigger: 'axis',
-        formatter: '{b}<br/>{a}: {c}°C',
-      },
-      xAxis: {
-        type: 'category',
-        data: timePoints.map(t => dayjs(t).format('HH:mm')),
-      },
-      yAxis: {
-        type: 'value',
-        min: 0,
-        max: 100,
-        axisLabel: { formatter: '{value}°C' },
-      },
-      series: [
-        {
-          name: 'Temperature',
-          type: 'line',
-          data: Array.from({ length: 20 }, () => Math.floor(Math.random() * 20 + 55)),
-          smooth: true,
-          itemStyle: { color: '#ff7875' },
-          areaStyle: { color: 'rgba(255, 120, 117, 0.2)' },
-        },
-      ],
-      grid: { left: 50, right: 20, bottom: 40, top: 60 },
-    };
-
-    chart.setOption(option);
-  };
-
-  const updateSystemCpuChart = (chart: echarts.ECharts) => {
-    const now = Date.now();
-    const timePoints = Array.from({ length: 20 }, (_, i) => now - (19 - i) * 60000);
-
-    const option: EChartsOption = {
-      title: {
-        text: 'System CPU Usage (%)',
-        left: 'center',
-        textStyle: { fontSize: 14 },
-      },
-      tooltip: {
-        trigger: 'axis',
-        formatter: '{b}<br/>{a}: {c}%',
-      },
-      xAxis: {
-        type: 'category',
-        data: timePoints.map(t => dayjs(t).format('HH:mm')),
-      },
-      yAxis: {
-        type: 'value',
-        max: 100,
-        axisLabel: { formatter: '{value}%' },
-      },
-      series: [
-        {
-          name: 'CPU',
-          type: 'line',
-          data: Array.from({ length: 20 }, () => Math.floor(Math.random() * 30 + 40)),
-          smooth: true,
-          itemStyle: { color: '#722ed1' },
-          areaStyle: { color: 'rgba(114, 46, 209, 0.2)' },
-        },
-      ],
-      grid: { left: 50, right: 20, bottom: 40, top: 60 },
-    };
-
-    chart.setOption(option);
-  };
-
-  const handleAcknowledgeAlert = async (id: string) => {
-    try {
-      await monitorService.acknowledgeAlert(id);
-      message.success('Alert acknowledged');
-      loadMonitoringData();
-    } catch (error) {
-      message.error('Failed to acknowledge alert');
-    }
-  };
-
-  const handleCreateRule = async (values: any) => {
-    try {
-      await monitorService.createAlertRule(values);
-      message.success('Alert rule created successfully');
-      setCreateRuleModalVisible(false);
-      form.resetFields();
-      loadMonitoringData();
-    } catch (error: any) {
-      message.error(error.response?.data?.error || 'Failed to create alert rule');
-    }
-  };
-
-  const alertColumns: ColumnsType<Alert> = [
-    {
-      title: 'Severity',
-      dataIndex: 'severity',
-      key: 'severity',
-      render: (severity: string) => {
-        const severityConfig = {
-          critical: { color: 'error', icon: <CloseCircleOutlined /> },
-          warning: { color: 'warning', icon: <WarningOutlined /> },
-          info: { color: 'processing', icon: <CheckCircleOutlined /> },
-        };
-        const config = severityConfig[severity as keyof typeof severityConfig];
-        return (
-          <Tag icon={config?.icon} color={config?.color}>
-            {severity.toUpperCase()}
-          </Tag>
-        );
-      },
-    },
-    {
-      title: 'Alert Name',
-      dataIndex: 'rule_name',
-      key: 'rule_name',
-      render: (name: string) => <Text strong>{name}</Text>,
-    },
-    {
-      title: 'Message',
-      dataIndex: 'message',
-      key: 'message',
-      ellipsis: true,
-    },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
-      render: (status: string) => {
-        const statusConfig = {
-          firing: { color: 'error', text: 'Firing' },
-          resolved: { color: 'success', text: 'Resolved' },
-          acknowledged: { color: 'processing', text: 'Acknowledged' },
-        };
-        const config = statusConfig[status as keyof typeof statusConfig];
-        return <Tag color={config?.color}>{config?.text}</Tag>;
-      },
-    },
-    {
-      title: 'Started',
-      dataIndex: 'starts_at',
-      key: 'starts_at',
-      render: (date: string) => (
-        <Tooltip title={dayjs(date).format('YYYY-MM-DD HH:mm:ss')}>
-          {dayjs(date).fromNow()}
-        </Tooltip>
-      ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_, record) => (
-        <Space>
-          {record.status === 'firing' && (
-            <Button
-              type="link"
-              size="small"
-              onClick={() => handleAcknowledgeAlert(record.id)}
-            >
-              Acknowledge
-            </Button>
-          )}
-        </Space>
-      ),
-    },
-  ];
-
-  const ruleColumns: ColumnsType<any> = [
-    {
-      title: 'Rule Name',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string) => <Text strong>{name}</Text>,
-    },
-    {
-      title: 'Metric',
-      dataIndex: 'metric',
-      key: 'metric',
-      render: (metric: string) => <Tag>{metric}</Tag>,
-    },
-    {
-      title: 'Condition',
-      dataIndex: 'condition',
-      key: 'condition',
-      render: (condition: string) => <Text code>{condition}</Text>,
-    },
-    {
-      title: 'Severity',
-      dataIndex: 'severity',
-      key: 'severity',
-      render: (severity: string) => {
-        const colors = { critical: 'red', warning: 'orange', info: 'blue' };
-        return <Tag color={colors[severity as keyof typeof colors]}>{severity}</Tag>;
-      },
-    },
-    {
-      title: 'Status',
-      dataIndex: 'is_active',
-      key: 'is_active',
-      render: (active: boolean) => (
-        <Badge
-          status={active ? 'success' : 'default'}
-          text={active ? 'Active' : 'Inactive'}
-        />
-      ),
-    },
-  ];
-
-  const firingAlerts = alerts.filter(a => a.status === 'firing').length;
 
   return (
-    <DashboardLayout>
-      <div style={{ marginBottom: 24 }}>
-        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-          <Space>
-            <Title level={2} style={{ margin: 0 }}>Monitoring</Title>
-            {firingAlerts > 0 && (
-              <Badge count={firingAlerts} style={{ backgroundColor: '#ff4d4f' }}>
-                <BellOutlined style={{ fontSize: 24 }} />
-              </Badge>
-            )}
-          </Space>
-          <Button icon={<ReloadOutlined />} onClick={loadMonitoringData}>
-            Refresh
-          </Button>
-        </Space>
-      </div>
-
-      <Tabs
-        items={[
-          {
-            key: 'metrics',
-            label: (
-              <span>
-                <DashboardOutlined />
-                Metrics
-              </span>
-            ),
-            children: (
-              <>
-                <Row gutter={[16, 16]}>
-                  <Col xs={24} lg={12}>
-                    <Card>
-                      <div ref={gpuUtilChartRef} style={{ height: 300 }} />
-                    </Card>
-                  </Col>
-                  <Col xs={24} lg={12}>
-                    <Card>
-                      <div ref={gpuMemoryChartRef} style={{ height: 300 }} />
-                    </Card>
-                  </Col>
-                </Row>
-                <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-                  <Col xs={24} lg={12}>
-                    <Card>
-                      <div ref={gpuTempChartRef} style={{ height: 300 }} />
-                    </Card>
-                  </Col>
-                  <Col xs={24} lg={12}>
-                    <Card>
-                      <div ref={systemCpuChartRef} style={{ height: 300 }} />
-                    </Card>
-                  </Col>
-                </Row>
-              </>
-            ),
-          },
-          {
-            key: 'alerts',
-            label: (
-              <span>
-                <BellOutlined />
-                Alerts ({alerts.length})
-              </span>
-            ),
-            children: (
-              <Card>
-                <Table
-                  columns={alertColumns}
-                  dataSource={alerts}
-                  rowKey="id"
-                  loading={loading}
-                  pagination={{
-                    pageSize: 10,
-                    showTotal: (total) => `Total ${total} alerts`,
+    <div style={{ padding: 0 }}>
+      {/* 监控指标卡片 - 紧凑风格 */}
+      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+        <Col xs={24} sm={12} md={6}>
+          <Card
+            bordered={false}
+            style={{
+              borderLeft: '4px solid #52c41a',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            }}
+            bodyStyle={{ padding: '16px' }}
+          >
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                系统可用性
+              </Text>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: 600,
+                    color: '#52c41a',
+                    lineHeight: 1,
                   }}
-                />
-              </Card>
-            ),
-          },
-          {
-            key: 'rules',
-            label: (
+                >
+                  {stats.systemAvailability}%
+                </Text>
+                <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 16 }} />
+              </div>
+              <Progress
+                percent={stats.systemAvailability}
+                strokeColor="#52c41a"
+                showInfo={false}
+                size="small"
+              />
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                正常运行
+              </Text>
+            </Space>
+          </Card>
+        </Col>
+
+        <Col xs={24} sm={12} md={6}>
+          <Card
+            bordered={false}
+            style={{
+              borderLeft: '4px solid #1890ff',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            }}
+            bodyStyle={{ padding: '16px' }}
+          >
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                GPU平均利用率
+              </Text>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: 600,
+                    color: '#1890ff',
+                    lineHeight: 1,
+                  }}
+                >
+                  {stats.gpuUtilization}%
+                </Text>
+                <ThunderboltOutlined style={{ color: '#1890ff', fontSize: 16 }} />
+              </div>
+              <Progress
+                percent={stats.gpuUtilization}
+                strokeColor="#1890ff"
+                showInfo={false}
+                size="small"
+              />
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                4个GPU在线
+              </Text>
+            </Space>
+          </Card>
+        </Col>
+
+        <Col xs={24} sm={12} md={6}>
+          <Card
+            bordered={false}
+            style={{
+              borderLeft: '4px solid #faad14',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            }}
+            bodyStyle={{ padding: '16px' }}
+          >
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                活跃告警
+              </Text>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: 600,
+                    color: '#faad14',
+                    lineHeight: 1,
+                  }}
+                >
+                  {stats.alertsCount}
+                </Text>
+                <WarningOutlined style={{ color: '#faad14', fontSize: 16 }} />
+              </div>
+              <div style={{ marginTop: 8 }}>
+                <Space size={4}>
+                  <Tag color="error" style={{ margin: 0, fontSize: 11 }}>
+                    严重 1
+                  </Tag>
+                  <Tag color="warning" style={{ margin: 0, fontSize: 11 }}>
+                    警告 2
+                  </Tag>
+                </Space>
+              </div>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                需要处理
+              </Text>
+            </Space>
+          </Card>
+        </Col>
+
+        <Col xs={24} sm={12} md={6}>
+          <Card
+            bordered={false}
+            style={{
+              borderLeft: '4px solid #722ed1',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            }}
+            bodyStyle={{ padding: '16px' }}
+          >
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                平均响应时间
+              </Text>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: 600,
+                    color: '#722ed1',
+                    lineHeight: 1,
+                  }}
+                >
+                  {stats.avgResponseTime}
+                </Text>
+                <Text style={{ fontSize: 14, color: '#722ed1' }}>ms</Text>
+                <ClockCircleOutlined style={{ color: '#722ed1', fontSize: 16 }} />
+              </div>
+              <Progress
+                percent={75}
+                strokeColor="#722ed1"
+                showInfo={false}
+                size="small"
+              />
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                性能良好
+              </Text>
+            </Space>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* GPU利用率趋势图 */}
+      <Card
+        bordered={false}
+        style={{
+          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+        }}
+        bodyStyle={{ padding: '16px' }}
+      >
+        <ReactEChartsCore
+          echarts={echarts}
+          option={gpuUtilizationOption}
+          notMerge={true}
+          lazyUpdate={true}
+          style={{ height: 350 }}
+        />
+      </Card>
+
+      {/* 告警管理Tabs */}
+      <Card
+        bordered={false}
+        style={{
+          marginTop: 16,
+          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+        }}
+        bodyStyle={{ padding: '16px' }}
+      >
+        <Tabs defaultActiveKey="recent">
+          <TabPane
+            tab={
               <span>
-                Alert Rules ({alertRules.length})
+                <BellOutlined /> 最近告警
+                <Badge count={stats.alertsCount} offset={[10, 0]} />
               </span>
-            ),
-            children: (
-              <Card
-                extra={
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setCreateRuleModalVisible(true)}
-                  >
-                    Create Rule
-                  </Button>
-                }
+            }
+            key="recent"
+          >
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              {[
+                {
+                  level: 'error',
+                  title: 'GPU 0 温度过高',
+                  description: '当前温度 85°C，超过阈值 80°C',
+                  time: '2分钟前',
+                },
+                {
+                  level: 'warning',
+                  title: 'GPU内存使用率高',
+                  description: 'GPU 1 内存使用率达到 92%',
+                  time: '15分钟前',
+                },
+                {
+                  level: 'warning',
+                  title: '磁盘空间不足',
+                  description: '/data 分区剩余空间低于 10%',
+                  time: '1小时前',
+                },
+              ].map((alert, index) => (
+                <div
+                  key={index}
+                  style={{
+                    padding: 12,
+                    background: '#fafafa',
+                    borderRadius: 6,
+                    borderLeft: `3px solid ${
+                      alert.level === 'error' ? '#ff4d4f' : '#faad14'
+                    }`,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <Space>
+                      <Tag color={alert.level === 'error' ? 'error' : 'warning'} style={{ margin: 0 }}>
+                        {alert.level === 'error' ? '严重' : '警告'}
+                      </Tag>
+                      <Text strong style={{ fontSize: 13 }}>
+                        {alert.title}
+                      </Text>
+                    </Space>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {alert.time}
+                    </Text>
+                  </div>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {alert.description}
+                  </Text>
+                </div>
+              ))}
+            </Space>
+          </TabPane>
+
+          <TabPane
+            tab={
+              <span>
+                <SettingOutlined /> 告警规则
+              </span>
+            }
+            key="rules"
+          >
+            <div style={{ marginBottom: 12 }}>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingRule(null);
+                  form.resetFields();
+                  setRuleModalVisible(true);
+                }}
+                size="small"
               >
-                <Table
-                  columns={ruleColumns}
-                  dataSource={alertRules}
-                  rowKey="id"
-                  loading={loading}
-                  pagination={{
-                    pageSize: 10,
-                    showTotal: (total) => `Total ${total} rules`,
-                  }}
-                />
-              </Card>
-            ),
-          },
-        ]}
-      />
+                添加规则
+              </Button>
+            </div>
+            <Table
+              columns={[
+                {
+                  title: '规则名称',
+                  dataIndex: 'name',
+                  key: 'name',
+                  width: 150,
+                  render: (name: string) => <Text strong>{name}</Text>,
+                },
+                {
+                  title: '监控指标',
+                  dataIndex: 'metric',
+                  key: 'metric',
+                  width: 120,
+                  render: (metric: string) => {
+                    const metricMap: Record<string, string> = {
+                      gpu_temperature: 'GPU温度',
+                      gpu_memory_utilization: 'GPU内存',
+                      disk_usage: '磁盘使用',
+                    };
+                    return <Tag>{metricMap[metric] || metric}</Tag>;
+                  },
+                },
+                {
+                  title: '条件',
+                  key: 'condition',
+                  width: 150,
+                  render: (_, record: AlertRule) => (
+                    <Text>
+                      {record.condition} {record.threshold}
+                      {record.metric.includes('temperature') ? '°C' : '%'}
+                    </Text>
+                  ),
+                },
+                {
+                  title: '严重程度',
+                  dataIndex: 'severity',
+                  key: 'severity',
+                  width: 100,
+                  render: (severity: string) => (
+                    <Tag color={severity === 'critical' ? 'error' : 'warning'}>
+                      {severity === 'critical' ? '严重' : '警告'}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: '通知渠道',
+                  dataIndex: 'notifyChannels',
+                  key: 'notifyChannels',
+                  width: 150,
+                  render: (channels: string[]) => (
+                    <Space size={4}>
+                      {channels.map((ch) => (
+                        <Tag key={ch} style={{ fontSize: 11 }}>
+                          {ch}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'enabled',
+                  key: 'enabled',
+                  width: 80,
+                  render: (enabled: boolean) => (
+                    <Tag color={enabled ? 'success' : 'default'}>
+                      {enabled ? '启用' : '禁用'}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: '操作',
+                  key: 'action',
+                  width: 120,
+                  render: (_, record: AlertRule) => (
+                    <Space size="small">
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<EditOutlined />}
+                        onClick={() => {
+                          setEditingRule(record);
+                          form.setFieldsValue(record);
+                          setRuleModalVisible(true);
+                        }}
+                      >
+                        编辑
+                      </Button>
+                      <Button
+                        type="link"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() => {
+                          setAlertRules(alertRules.filter((r) => r.key !== record.key));
+                          message.success('规则已删除');
+                        }}
+                      >
+                        删除
+                      </Button>
+                    </Space>
+                  ),
+                },
+              ]}
+              dataSource={alertRules}
+              pagination={{ pageSize: 10 }}
+              size="small"
+            />
+          </TabPane>
 
-      {/* Create Alert Rule Modal */}
+          <TabPane
+            tab={
+              <span>
+                <HistoryOutlined /> 告警历史
+              </span>
+            }
+            key="history"
+          >
+            <div style={{ marginBottom: 12 }}>
+              <Space>
+                <Button size="small" icon={<ExportOutlined />}>
+                  导出历史
+                </Button>
+              </Space>
+            </div>
+            <Table
+              columns={[
+                {
+                  title: '时间',
+                  dataIndex: 'timestamp',
+                  key: 'timestamp',
+                  width: 150,
+                },
+                {
+                  title: '告警规则',
+                  dataIndex: 'rule',
+                  key: 'rule',
+                  width: 120,
+                },
+                {
+                  title: '严重程度',
+                  dataIndex: 'severity',
+                  key: 'severity',
+                  width: 100,
+                  render: (severity: string) => (
+                    <Tag color={severity === 'critical' ? 'error' : 'warning'}>
+                      {severity === 'critical' ? '严重' : '警告'}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: '告警信息',
+                  dataIndex: 'message',
+                  key: 'message',
+                  ellipsis: true,
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  key: 'status',
+                  width: 100,
+                  render: (status: string) => {
+                    const statusMap: Record<string, { color: string; text: string }> = {
+                      active: { color: 'error', text: '活跃' },
+                      acknowledged: { color: 'warning', text: '已确认' },
+                      resolved: { color: 'success', text: '已解决' },
+                    };
+                    const s = statusMap[status] || statusMap.active;
+                    return <Tag color={s.color}>{s.text}</Tag>;
+                  },
+                },
+                {
+                  title: '处理人',
+                  dataIndex: 'acknowledgedBy',
+                  key: 'acknowledgedBy',
+                  width: 100,
+                  render: (name?: string) => name || '-',
+                },
+              ]}
+              dataSource={alertHistory}
+              pagination={{ pageSize: 10 }}
+              size="small"
+            />
+          </TabPane>
+        </Tabs>
+      </Card>
+
+      {/* 告警规则编辑Modal */}
       <Modal
-        title="Create Alert Rule"
-        open={createRuleModalVisible}
+        title={editingRule ? '编辑告警规则' : '添加告警规则'}
+        open={ruleModalVisible}
+        onOk={() => {
+          form.validateFields().then((values) => {
+            if (editingRule) {
+              setAlertRules(
+                alertRules.map((r) =>
+                  r.key === editingRule.key ? { ...r, ...values } : r
+                )
+              );
+              message.success('规则已更新');
+            } else {
+              const newRule: AlertRule = {
+                key: `${Date.now()}`,
+                ...values,
+              };
+              setAlertRules([...alertRules, newRule]);
+              message.success('规则已添加');
+            }
+            setRuleModalVisible(false);
+            form.resetFields();
+          });
+        }}
         onCancel={() => {
-          setCreateRuleModalVisible(false);
+          setRuleModalVisible(false);
           form.resetFields();
         }}
-        footer={null}
         width={600}
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={handleCreateRule}
-        >
+        <Form form={form} layout="vertical">
           <Form.Item
             name="name"
-            label="Rule Name"
-            rules={[{ required: true, message: 'Please enter rule name' }]}
+            label="规则名称"
+            rules={[{ required: true, message: '请输入规则名称' }]}
           >
-            <Input placeholder="high-gpu-utilization" />
+            <Input placeholder="例如：GPU温度过高" />
           </Form.Item>
-
           <Form.Item
             name="metric"
-            label="Metric"
-            rules={[{ required: true, message: 'Please select metric' }]}
-          >
-            <Select placeholder="Select metric">
-              <Select.Option value="gpu_utilization">GPU Utilization</Select.Option>
-              <Select.Option value="gpu_memory">GPU Memory</Select.Option>
-              <Select.Option value="gpu_temperature">GPU Temperature</Select.Option>
-              <Select.Option value="cpu_usage">CPU Usage</Select.Option>
-              <Select.Option value="memory_usage">Memory Usage</Select.Option>
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="condition"
-            label="Condition"
-            rules={[{ required: true, message: 'Please enter condition' }]}
-          >
-            <Input placeholder="> 90" />
-          </Form.Item>
-
-          <Form.Item
-            name="threshold"
-            label="Threshold Value"
-            rules={[{ required: true, message: 'Please enter threshold' }]}
-          >
-            <InputNumber min={0} max={100} style={{ width: '100%' }} />
-          </Form.Item>
-
-          <Form.Item
-            name="severity"
-            label="Severity"
-            rules={[{ required: true, message: 'Please select severity' }]}
-            initialValue="warning"
+            label="监控指标"
+            rules={[{ required: true, message: '请选择监控指标' }]}
           >
             <Select>
-              <Select.Option value="critical">Critical</Select.Option>
-              <Select.Option value="warning">Warning</Select.Option>
-              <Select.Option value="info">Info</Select.Option>
+              <Select.Option value="gpu_temperature">GPU温度</Select.Option>
+              <Select.Option value="gpu_memory_utilization">GPU内存使用率</Select.Option>
+              <Select.Option value="disk_usage">磁盘使用率</Select.Option>
+              <Select.Option value="cpu_usage">CPU使用率</Select.Option>
+              <Select.Option value="network_latency">网络延迟</Select.Option>
             </Select>
           </Form.Item>
-
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item
+                name="condition"
+                label="条件"
+                rules={[{ required: true, message: '请选择条件' }]}
+              >
+                <Select>
+                  <Select.Option value=">">大于</Select.Option>
+                  <Select.Option value="<">小于</Select.Option>
+                  <Select.Option value=">=">大于等于</Select.Option>
+                  <Select.Option value="<=">小于等于</Select.Option>
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col span={16}>
+              <Form.Item
+                name="threshold"
+                label="阈值"
+                rules={[{ required: true, message: '请输入阈值' }]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  placeholder="例如：80"
+                  min={0}
+                  max={100}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item
-            name="duration"
-            label="Duration (seconds)"
-            initialValue={300}
+            name="severity"
+            label="严重程度"
+            rules={[{ required: true, message: '请选择严重程度' }]}
           >
-            <InputNumber min={60} max={3600} style={{ width: '100%' }} />
+            <Select>
+              <Select.Option value="critical">严重</Select.Option>
+              <Select.Option value="warning">警告</Select.Option>
+              <Select.Option value="info">信息</Select.Option>
+            </Select>
           </Form.Item>
-
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit">
-                Create Rule
-              </Button>
-              <Button onClick={() => {
-                setCreateRuleModalVisible(false);
-                form.resetFields();
-              }}>
-                Cancel
-              </Button>
-            </Space>
+          <Form.Item
+            name="notifyChannels"
+            label="通知渠道"
+            rules={[{ required: true, message: '请选择通知渠道' }]}
+          >
+            <Select mode="multiple">
+              <Select.Option value="email">Email</Select.Option>
+              <Select.Option value="webhook">Webhook</Select.Option>
+              <Select.Option value="slack">Slack</Select.Option>
+              <Select.Option value="wechat">企业微信</Select.Option>
+            </Select>
+          </Form.Item>
+          <Form.Item
+            name="enabled"
+            label="状态"
+            initialValue={true}
+            rules={[{ required: true }]}
+          >
+            <Select>
+              <Select.Option value={true}>启用</Select.Option>
+              <Select.Option value={false}>禁用</Select.Option>
+            </Select>
           </Form.Item>
         </Form>
       </Modal>
-    </DashboardLayout>
+    </div>
   );
 }

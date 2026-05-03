@@ -1,0 +1,62 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: gpu-benchmark-go
+  namespace: cogninexus
+  labels:
+    category: performance-testing
+    test-type: gpu-benchmark
+    gpu-required: "true"
+    implementation: go
+spec:
+  arguments:
+    parameters:
+    - name: gpu-count
+      value: "1"
+    - name: output-format
+      value: "json"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    container:
+      image: cogninexus/gpu-benchmark:latest
+      command: [/app/gpu-benchmark]
+      args:
+      - "--output=/results/gpu_benchmark.json"
+      - "--verbose=true"
+      resources:
+        limits:
+          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: benchmark-results
+        path: /results/gpu_benchmark.json
+        s3:
+          key: "{{workflow.name}}/gpu_benchmark.json"
+      parameters:
+      - name: overall_score
+        valueFrom:
+          path: /results/gpu_benchmark.json
+          jsonPath: '{.overall_score}'
+      - name: memory_bandwidth
+        valueFrom:
+          path: /results/gpu_benchmark.json
+          jsonPath: '{.tests.memory_bandwidth_gbs}'
+      - name: compute_tflops
+        valueFrom:
+          path: /results/gpu_benchmark.json
+          jsonPath: '{.tests.compute_tflops_fp32}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi

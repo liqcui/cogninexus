@@ -1,0 +1,27 @@
+server:
+  host: "0.0.0.0"
+  port: 8081
+  mode: "development"
+
+database:
+  host: "localhost"
+  port: 5432
+  dbname: "cogninexus"
+  user: "cogninexus"
+  password: "cogninexus"
+  sslmode: "disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 3600
+
+auth:
+  jwt_secret: "dev-secret-key-change-in-production"
+  jwt_expiry: "24h"
+
+argo:
+  namespace: "argo"
+  server_url: "http://localhost:2746"
+
+logging:
+  level: "info"
+  format: "json"

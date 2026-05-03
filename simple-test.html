@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Simple API Test</title>
+</head>
+<body>
+    <h1>CogniNexus API 测试</h1>
+    <button onclick="test()">测试 http://localhost:8080/health</button>
+    <pre id="result"></pre>
+    
+    <script>
+    async function test() {
+        const result = document.getElementById('result');
+        result.textContent = '正在测试...';
+        
+        try {
+            const response = await fetch('http://localhost:8080/health');
+            const data = await response.json();
+            result.textContent = '✅ 成功!\n\n' + JSON.stringify(data, null, 2);
+        } catch (error) {
+            result.textContent = '❌ 失败\n\n错误: ' + error.message;
+        }
+    }
+    </script>
+</body>
+</html>

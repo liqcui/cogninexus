@@ -54,9 +54,14 @@ type RedisConfig struct {
 
 // ConsulConfig contains Consul connection settings
 type ConsulConfig struct {
-	Address    string `mapstructure:"address"`
-	Datacenter string `mapstructure:"datacenter"`
-	Token      string `mapstructure:"token"`
+	Enabled       bool   `mapstructure:"enabled"`
+	Address       string `mapstructure:"address"`
+	Datacenter    string `mapstructure:"datacenter"`
+	Token         string `mapstructure:"token"`
+	Scheme        string `mapstructure:"scheme"` // http or https
+	RegistryMode  string `mapstructure:"registry_mode"` // static, consul, hybrid
+	CheckTTL      int    `mapstructure:"check_ttl"` // seconds
+	DeregisterTTL int    `mapstructure:"deregister_ttl"` // seconds
 }
 
 // MessagingConfig contains message queue settings
@@ -134,11 +139,11 @@ func Load(configPath string) (*Config, error) {
 		v.SetConfigType("yaml")
 		v.AddConfigPath(".")
 		v.AddConfigPath("./configs")
-		v.AddConfigPath("/etc/gpukubeai")
+		v.AddConfigPath("/etc/cogninexus")
 	}
 
 	// Environment variables
-	v.SetEnvPrefix("GPUKUBEAI")
+	v.SetEnvPrefix("COGNINEXUS")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 
@@ -161,13 +166,13 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	// Override with environment variables for sensitive data
-	if secret := os.Getenv("GPUKUBEAI_AUTH_JWT_SECRET"); secret != "" {
+	if secret := os.Getenv("COGNINEXUS_AUTH_JWT_SECRET"); secret != "" {
 		cfg.Auth.JWTSecret = secret
 	}
-	if dbPassword := os.Getenv("GPUKUBEAI_DATABASE_PASSWORD"); dbPassword != "" {
+	if dbPassword := os.Getenv("COGNINEXUS_DATABASE_PASSWORD"); dbPassword != "" {
 		cfg.Database.Password = dbPassword
 	}
-	if redisPassword := os.Getenv("GPUKUBEAI_REDIS_PASSWORD"); redisPassword != "" {
+	if redisPassword := os.Getenv("COGNINEXUS_REDIS_PASSWORD"); redisPassword != "" {
 		cfg.Redis.Password = redisPassword
 	}
 
@@ -189,8 +194,8 @@ func setDefaults(v *viper.Viper) {
 	// Database defaults
 	v.SetDefault("database.host", "localhost")
 	v.SetDefault("database.port", 5432)
-	v.SetDefault("database.user", "gpukubeai")
-	v.SetDefault("database.dbname", "gpukubeai")
+	v.SetDefault("database.user", "postgres")
+	v.SetDefault("database.dbname", "workflow_db")
 	v.SetDefault("database.sslmode", "disable")
 	v.SetDefault("database.max_open_conns", 100)
 	v.SetDefault("database.max_idle_conns", 10)

@@ -1,4 +1,4 @@
--- Initial database schema for GPUkubeAI
+-- Initial database schema for CogniNexus
 
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

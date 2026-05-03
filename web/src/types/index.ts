@@ -1,4 +1,4 @@
-// Core types for GPUkubeAI frontend
+// Core types for CogniNexus frontend
 
 export interface User {
   id: string;

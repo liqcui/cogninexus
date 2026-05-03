@@ -1,0 +1,108 @@
+groups:
+  - name: workflow_alerts
+    interval: 30s
+    rules:
+      # 工作流失败率过高
+      - alert: HighWorkflowFailureRate
+        expr: |
+          (
+            rate(cogninexus_workflow_submissions_total{status="failed"}[5m])
+            /
+            rate(cogninexus_workflow_submissions_total[5m])
+          ) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: workflow
+        annotations:
+          summary: "High workflow failure rate detected"
+          description: "Workflow failure rate is {{ $value | humanizePercentage }} for template {{ $labels.template }}"
+
+      # 工作流执行时间过长
+      - alert: WorkflowExecutionSlow
+        expr: |
+          histogram_quantile(0.95,
+            rate(cogninexus_workflow_duration_seconds_bucket[10m])
+          ) > 7200
+        for: 10m
+        labels:
+          severity: warning
+          component: workflow
+        annotations:
+          summary: "Workflow execution is slow"
+          description: "95th percentile duration is {{ $value | humanizeDuration }} for {{ $labels.template }}"
+
+      # AI分析成本过高
+      - alert: HighAIAnalysisCost
+        expr: |
+          rate(cogninexus_ai_analysis_cost_total[1h]) > 100
+        for: 1h
+        labels:
+          severity: warning
+          component: ai-gateway
+        annotations:
+          summary: "High AI analysis cost detected"
+          description: "AI analysis cost rate is ¥{{ $value | humanize }}/hour for model {{ $labels.model }}"
+
+      # 活跃工作流数过多
+      - alert: TooManyActiveWorkflows
+        expr: |
+          sum(cogninexus_active_workflows{phase=~"Pending|Running"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+          component: workflow
+        annotations:
+          summary: "Too many active workflows"
+          description: "{{ $value }} workflows are currently pending or running"
+
+      # GPU小时数异常增长
+      - alert: UnexpectedGPUUsageSpike
+        expr: |
+          rate(cogninexus_training_gpu_hours_total[1h]) > 
+          avg_over_time(rate(cogninexus_training_gpu_hours_total[1h])[24h:1h]) * 3
+        for: 2h
+        labels:
+          severity: critical
+          component: training
+        annotations:
+          summary: "Unexpected GPU usage spike"
+          description: "GPU hours consumption is 3x higher than 24h average for {{ $labels.gpu_model }}"
+
+      # 报告生成失败
+      - alert: ReportGenerationFailing
+        expr: |
+          rate(cogninexus_workflow_submissions_total{template="ai-training-analysis",status="failed"}[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: reporting
+        annotations:
+          summary: "Report generation is failing"
+          description: "AI training analysis workflow failures detected"
+
+      # AI分析响应时间过长
+      - alert: SlowAIAnalysis
+        expr: |
+          histogram_quantile(0.95,
+            rate(cogninexus_ai_analysis_duration_seconds_bucket[5m])
+          ) > 300
+        for: 10m
+        labels:
+          severity: warning
+          component: ai-gateway
+        annotations:
+          summary: "AI analysis is slow"
+          description: "95th percentile AI analysis duration is {{ $value | humanizeDuration }} for model {{ $labels.model }}"
+
+      # 工作流积压
+      - alert: WorkflowBacklog
+        expr: |
+          cogninexus_active_workflows{phase="Pending"} > 50
+        for: 30m
+        labels:
+          severity: warning
+          component: workflow
+        annotations:
+          summary: "Workflow backlog detected"
+          description: "{{ $value }} workflows pending for template {{ $labels.template }}"

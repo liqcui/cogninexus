@@ -1,0 +1,19 @@
+{{- if .Values.settingsService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-settings-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: settings-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.settingsService.service.type }}
+  ports:
+  - port: 8089
+    targetPort: http
+    name: http
+  selector:
+    app: settings-service
+    release: {{ .Release.Name }}
+{{- end }}

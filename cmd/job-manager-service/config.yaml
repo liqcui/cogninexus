@@ -1,0 +1,104 @@
+# CogniNexus Configuration File
+
+server:
+  http_port: "8081"
+  grpc_port: "9090"
+  mode: "release"  # debug, release
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "postgres"
+  password: ""
+  dbname: "cogninexus"
+  sslmode: "disable"
+  max_open_conns: 100
+  max_idle_conns: 10
+  conn_max_lifetime: 3600  # seconds
+
+redis:
+  addresses:
+    - "localhost:6379"
+  password: ""
+  db: 0
+  pool_size: 10
+  max_retries: 3
+
+consul:
+  enabled: false  # Set to true to enable Consul service registry
+  address: "localhost:8500"
+  datacenter: "dc1"
+  token: ""
+  scheme: "http"  # http or https
+  registry_mode: "hybrid"  # static (YAML only), consul (Consul only), hybrid (both, Consul preferred)
+  check_ttl: 10  # Health check TTL in seconds
+  deregister_ttl: 30  # Time before deregistering a critical service (seconds)
+
+messaging:
+  type: "nats"  # nats, kafka
+  nats:
+    url: "nats://localhost:4222"
+    cluster_id: "cogninexus-cluster"
+    client_id: "cogninexus"
+    max_reconnect: 10
+  kafka:
+    brokers:
+      - "localhost:9092"
+    group_id: "cogninexus"
+
+kubernetes:
+  in_cluster: false
+  kubeconfig: ""  # Leave empty to use default ~/.kube/config
+  namespace: "default"
+
+monitoring:
+  enabled: true
+  prometheus_address: "http://localhost:9090"
+  metrics_port: "9091"
+  tracing_enabled: false
+  jaeger_endpoint: "http://localhost:14268/api/traces"
+
+auth:
+  jwt_secret: "test-secret-key-for-development-only"
+  jwt_expiration: 15  # minutes
+  refresh_expiration: 7  # days
+  password_bcrypt_cost: 12
+
+logger:
+  level: "info"  # debug, info, warn, error
+  format: "json"  # json, text
+  output: "stdout"  # stdout, file
+  file_path: "/var/log/cogninexus/app.log"
+  max_size: 100  # megabytes
+  max_backups: 3
+  max_age: 7  # days
+
+gateway:
+  enabled: false  # Set to true to use API Gateway for all requests
+  port: "8000"
+  routes_file: "configs/gateway-routes.yaml"
+  discovery_file: "configs/service-discovery.yaml"
+  timeout: 30  # Default timeout in seconds
+  retry: 3  # Default retry count
+  cors:
+    enabled: true
+    allowed_origins:
+      - "http://localhost:3000"
+      - "http://localhost:3001"
+    allowed_methods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      - PATCH
+      - OPTIONS
+    allowed_headers:
+      - "*"
+    expose_headers:
+      - "Content-Length"
+      - "X-Request-ID"
+    max_age: 86400  # seconds
+  ratelimit:
+    enabled: false
+    requests_per_second: 100
+    burst: 200

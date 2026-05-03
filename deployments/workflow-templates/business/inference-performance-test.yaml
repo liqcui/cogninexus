@@ -1,0 +1,434 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: inference-performance-test
+  namespace: cogninexus
+  labels:
+    category: business-test
+    test-type: inference
+    template-version: "v1.0"
+  annotations:
+    description: "AI模型推理服务性能测试 (ResNet-50, BERT-base等)"
+    author: "CogniNexus Platform"
+spec:
+  arguments:
+    parameters:
+    - name: model-name
+      value: "resnet50"
+      description: "模型名称 (resnet50, bert-base, gpt2)"
+    - name: model-framework
+      value: "pytorch"
+      description: "模型框架 (pytorch, tensorflow, onnx)"
+    - name: batch-sizes
+      value: "1,8,16,32,64"
+      description: "测试的batch sizes (逗号分隔)"
+    - name: input-length
+      value: "224"
+      description: "输入长度 (图像: 224, 文本: 128)"
+    - name: warmup-iterations
+      value: "100"
+      description: "预热迭代次数"
+    - name: test-iterations
+      value: "1000"
+      description: "测试迭代次数"
+    - name: gpu-count
+      value: "1"
+      description: "GPU数量"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: prepare-model
+        template: model-preparation
+      - name: benchmark-inference
+        template: inference-benchmark
+        dependencies: [prepare-model]
+      - name: analyze-results
+        template: result-analysis
+        dependencies: [benchmark-inference]
+
+  # ==================== 模型准备 ====================
+  - name: model-preparation
+    metadata:
+      annotations:
+        description: "下载并准备模型"
+    container:
+      image: pytorch/pytorch:2.0.1-cuda11.7-cudnn8-runtime
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "📦 Preparing Model: {{workflow.parameters.model-name}}"
+
+        pip install -q transformers timm onnxruntime-gpu
+
+        python3 << 'EOFPYTHON'
+        import torch
+        import json
+        from datetime import datetime
+
+        model_name = "{{workflow.parameters.model-name}}"
+        framework = "{{workflow.parameters.model-framework}}"
+
+        model_info = {
+            "model_name": model_name,
+            "framework": framework,
+            "timestamp": datetime.now().isoformat()
+        }
+
+        if framework == "pytorch":
+            if model_name == "resnet50":
+                import torchvision.models as models
+                model = models.resnet50(pretrained=True)
+                model.eval()
+                torch.save(model.state_dict(), "/models/model.pth")
+                model_info["input_shape"] = [1, 3, 224, 224]
+                model_info["parameters"] = sum(p.numel() for p in model.parameters())
+
+            elif model_name == "bert-base":
+                from transformers import BertModel
+                model = BertModel.from_pretrained('bert-base-uncased')
+                model.eval()
+                model.save_pretrained("/models/bert")
+                model_info["input_shape"] = [1, 128]
+                model_info["parameters"] = model.num_parameters()
+
+            elif model_name == "gpt2":
+                from transformers import GPT2Model
+                model = GPT2Model.from_pretrained('gpt2')
+                model.eval()
+                model.save_pretrained("/models/gpt2")
+                model_info["input_shape"] = [1, 128]
+                model_info["parameters"] = model.num_parameters()
+
+        with open("/models/model_info.json", "w") as f:
+            json.dump(model_info, f, indent=2)
+
+        print(f"✅ Model {model_name} prepared")
+        print(json.dumps(model_info, indent=2))
+        EOFPYTHON
+      volumeMounts:
+      - name: models
+        mountPath: /models
+    outputs:
+      artifacts:
+      - name: model-info
+        path: /models/model_info.json
+        s3:
+          key: "{{workflow.name}}/model_info.json"
+
+  # ==================== 推理性能测试 ====================
+  - name: inference-benchmark
+    metadata:
+      annotations:
+        description: "运行推理性能基准测试"
+    inputs:
+      artifacts:
+      - name: model-info
+        path: /models/model_info.json
+        s3:
+          key: "{{workflow.name}}/model_info.json"
+    container:
+      image: pytorch/pytorch:2.0.1-cuda11.7-cudnn8-runtime
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "🚀 Running Inference Benchmark"
+
+        pip install -q transformers timm tqdm nvidia-ml-py3
+
+        python3 << 'EOFPYTHON'
+        import torch
+        import time
+        import json
+        import numpy as np
+        from tqdm import tqdm
+        import pynvml
+
+        # 初始化NVML
+        pynvml.nvmlInit()
+        handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+
+        model_name = "{{workflow.parameters.model-name}}"
+        framework = "{{workflow.parameters.model-framework}}"
+        batch_sizes = [int(x) for x in "{{workflow.parameters.batch-sizes}}".split(",")]
+        warmup_iters = {{workflow.parameters.warmup-iterations}}
+        test_iters = {{workflow.parameters.test-iterations}}
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Using device: {device}")
+
+        # 加载模型
+        if model_name == "resnet50":
+            import torchvision.models as models
+            model = models.resnet50(pretrained=False)
+            model.load_state_dict(torch.load("/models/model.pth"))
+            model = model.to(device)
+            model.eval()
+            input_shape = (3, 224, 224)
+
+        elif model_name == "bert-base":
+            from transformers import BertModel
+            model = BertModel.from_pretrained("/models/bert")
+            model = model.to(device)
+            model.eval()
+            input_shape = (128,)
+
+        elif model_name == "gpt2":
+            from transformers import GPT2Model
+            model = GPT2Model.from_pretrained("/models/gpt2")
+            model = model.to(device)
+            model.eval()
+            input_shape = (128,)
+
+        results = {
+            "model_name": model_name,
+            "framework": framework,
+            "device": str(device),
+            "batch_benchmarks": []
+        }
+
+        # 测试不同batch size
+        for batch_size in batch_sizes:
+            print(f"\n📊 Testing batch_size={batch_size}")
+
+            # 生成输入数据
+            if len(input_shape) == 3:  # 图像
+                dummy_input = torch.randn(batch_size, *input_shape).to(device)
+            else:  # 文本
+                dummy_input = torch.randint(0, 1000, (batch_size, *input_shape)).to(device)
+
+            # 预热
+            print(f"  Warming up ({warmup_iters} iterations)...")
+            with torch.no_grad():
+                for _ in range(warmup_iters):
+                    _ = model(dummy_input)
+            torch.cuda.synchronize()
+
+            # 性能测试
+            print(f"  Benchmarking ({test_iters} iterations)...")
+            latencies = []
+            gpu_utils = []
+            gpu_temps = []
+            gpu_power = []
+
+            with torch.no_grad():
+                for _ in tqdm(range(test_iters), desc="Inference"):
+                    # GPU监控
+                    util = pynvml.nvmlDeviceGetUtilizationRates(handle)
+                    temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
+                    power = pynvml.nvmlDeviceGetPowerUsage(handle) / 1000.0  # mW to W
+
+                    gpu_utils.append(util.gpu)
+                    gpu_temps.append(temp)
+                    gpu_power.append(power)
+
+                    # 推理计时
+                    start_time = time.perf_counter()
+                    _ = model(dummy_input)
+                    torch.cuda.synchronize()
+                    end_time = time.perf_counter()
+
+                    latencies.append((end_time - start_time) * 1000)  # ms
+
+            # 统计结果
+            latencies = np.array(latencies)
+            throughput = (batch_size * test_iters) / (np.sum(latencies) / 1000)  # samples/sec
+
+            batch_result = {
+                "batch_size": batch_size,
+                "latency_ms": {
+                    "mean": float(np.mean(latencies)),
+                    "median": float(np.median(latencies)),
+                    "p50": float(np.percentile(latencies, 50)),
+                    "p90": float(np.percentile(latencies, 90)),
+                    "p95": float(np.percentile(latencies, 95)),
+                    "p99": float(np.percentile(latencies, 99)),
+                    "min": float(np.min(latencies)),
+                    "max": float(np.max(latencies)),
+                    "std": float(np.std(latencies))
+                },
+                "throughput_samples_per_sec": throughput,
+                "gpu_metrics": {
+                    "utilization_percent": {
+                        "mean": float(np.mean(gpu_utils)),
+                        "max": float(np.max(gpu_utils))
+                    },
+                    "temperature_celsius": {
+                        "mean": float(np.mean(gpu_temps)),
+                        "max": float(np.max(gpu_temps))
+                    },
+                    "power_watts": {
+                        "mean": float(np.mean(gpu_power)),
+                        "max": float(np.max(gpu_power))
+                    }
+                }
+            }
+
+            results["batch_benchmarks"].append(batch_result)
+
+            print(f"  ✅ Batch {batch_size}:")
+            print(f"     Latency (P50/P95/P99): {batch_result['latency_ms']['p50']:.2f} / "
+                  f"{batch_result['latency_ms']['p95']:.2f} / {batch_result['latency_ms']['p99']:.2f} ms")
+            print(f"     Throughput: {throughput:.2f} samples/sec")
+            print(f"     GPU Utilization: {batch_result['gpu_metrics']['utilization_percent']['mean']:.1f}%")
+
+        # 保存结果
+        with open("/results/inference_benchmark.json", "w") as f:
+            json.dump(results, f, indent=2)
+
+        print("\n✅ Inference benchmark completed!")
+        pynvml.nvmlShutdown()
+        EOFPYTHON
+      resources:
+        limits:
+          nvidia.com/gpu: "{{workflow.parameters.gpu-count}}"
+      volumeMounts:
+      - name: models
+        mountPath: /models
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: inference-results
+        path: /results/inference_benchmark.json
+        s3:
+          key: "{{workflow.name}}/inference_benchmark.json"
+
+  # ==================== 结果分析 ====================
+  - name: result-analysis
+    metadata:
+      annotations:
+        description: "分析推理性能结果并生成建议"
+    inputs:
+      artifacts:
+      - name: inference-results
+        path: /results/inference_benchmark.json
+        s3:
+          key: "{{workflow.name}}/inference_benchmark.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        import numpy as np
+        from datetime import datetime
+
+        with open("/results/inference_benchmark.json") as f:
+            results = json.load(f)
+
+        analysis = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "model_name": results["model_name"],
+            "analysis": {},
+            "recommendations": [],
+            "optimal_batch_size": None
+        }
+
+        # 找到最优batch size (吞吐量/延迟权衡)
+        batch_results = results["batch_benchmarks"]
+        scores = []
+
+        for br in batch_results:
+            # 综合得分: 70%吞吐量 + 30%延迟
+            throughput_score = br["throughput_samples_per_sec"] / max(b["throughput_samples_per_sec"] for b in batch_results)
+            latency_score = min(b["latency_ms"]["p95"] for b in batch_results) / br["latency_ms"]["p95"]
+            score = throughput_score * 0.7 + latency_score * 0.3
+            scores.append((br["batch_size"], score))
+
+        optimal_batch = max(scores, key=lambda x: x[1])[0]
+        analysis["optimal_batch_size"] = optimal_batch
+
+        # 性能分析
+        optimal_result = next(br for br in batch_results if br["batch_size"] == optimal_batch)
+
+        analysis["analysis"] = {
+            "best_batch_size": optimal_batch,
+            "best_throughput": optimal_result["throughput_samples_per_sec"],
+            "best_p95_latency_ms": optimal_result["latency_ms"]["p95"],
+            "gpu_utilization_percent": optimal_result["gpu_metrics"]["utilization_percent"]["mean"],
+            "gpu_power_watts": optimal_result["gpu_metrics"]["power_watts"]["mean"]
+        }
+
+        # 生成建议
+        if optimal_result["gpu_metrics"]["utilization_percent"]["mean"] < 70:
+            analysis["recommendations"].append(
+                f"GPU利用率仅{optimal_result['gpu_metrics']['utilization_percent']['mean']:.1f}%，"
+                "建议增加batch size或使用模型并行"
+            )
+
+        if optimal_result["latency_ms"]["p99"] > optimal_result["latency_ms"]["p95"] * 1.5:
+            analysis["recommendations"].append(
+                "P99延迟显著高于P95，可能存在抖动，建议检查系统负载和GPU调度"
+            )
+
+        if optimal_result["gpu_metrics"]["temperature_celsius"]["max"] > 80:
+            analysis["recommendations"].append(
+                f"GPU温度达到{optimal_result['gpu_metrics']['temperature_celsius']['max']:.0f}°C，"
+                "建议改善散热"
+            )
+
+        # 吞吐量趋势分析
+        throughputs = [br["throughput_samples_per_sec"] for br in batch_results]
+        if throughputs[-1] < throughputs[-2] * 0.9:
+            analysis["recommendations"].append(
+                "大batch size下吞吐量下降，可能受限于GPU显存带宽"
+            )
+
+        with open("/results/inference_analysis.json", "w") as f:
+            json.dump(analysis, f, indent=2)
+
+        print("=" * 60)
+        print("📊 Inference Performance Analysis")
+        print("=" * 60)
+        print(f"Model: {results['model_name']}")
+        print(f"Optimal Batch Size: {optimal_batch}")
+        print(f"Best Throughput: {analysis['analysis']['best_throughput']:.2f} samples/sec")
+        print(f"Best P95 Latency: {analysis['analysis']['best_p95_latency_ms']:.2f} ms")
+        print(f"GPU Utilization: {analysis['analysis']['gpu_utilization_percent']:.1f}%")
+        print()
+        if analysis["recommendations"]:
+            print("💡 Optimization Recommendations:")
+            for i, rec in enumerate(analysis["recommendations"], 1):
+                print(f"  {i}. {rec}")
+        print("=" * 60)
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: analysis-results
+        path: /results/inference_analysis.json
+        s3:
+          key: "{{workflow.name}}/inference_analysis.json"
+      parameters:
+      - name: optimal_batch_size
+        valueFrom:
+          path: /results/inference_analysis.json
+          jsonPath: '{.optimal_batch_size}'
+      - name: best_throughput
+        valueFrom:
+          path: /results/inference_analysis.json
+          jsonPath: '{.analysis.best_throughput}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: models
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 10Gi
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi

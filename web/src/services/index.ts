@@ -154,3 +154,7 @@ export const tenantService = {
 export {
   apiClient,
 };
+
+export { wizardService } from './wizardService';
+export { loopService } from './loopService';
+export { atomicStepService } from './atomicStepService';

@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: cogninexus-prod
+
+resources:
+  # Namespaces
+  - namespace.yaml
+
+  # Infrastructure
+  - postgresql.yaml
+  - redis.yaml
+  - minio.yaml
+  - minio-config.yaml
+
+  # Argo Workflows
+  - argo-artifact-repository.yaml
+  - argo-artifact-config.yaml
+  - workflow-jwt-secret.yaml
+  - workflow-results-pvc.yaml
+  - shared-pvc.yaml
+
+  # Core Services (Alphabetical)
+  - ai-service.yaml               # Port 8093 - AI Insights, AI Assistant, Reports
+  - api-gateway.yaml              # Port 8000 - Main gateway
+  - api-gateway-routes.yaml       # Gateway route configurations
+  - audit-service.yaml            # Port 8086 - Audit logging
+  - auth-service.yaml             # Port 8081 - Authentication & Authorization
+  - gpu-resource-service.yaml     # Port 8081 - GPU resource management
+  - image-service.yaml            # Port 8087 - Container image management
+  - job-manager-service.yaml      # Port 8082 - Job lifecycle management
+  - observability-service.yaml    # Port 8086 - Metrics, monitoring, alerts, billing
+  - platform-service.yaml         # Port 8080 - Platform management
+  - scheduler-service.yaml        # Port 8083 - Job scheduling
+  - workflow-service.yaml         # Port 8088 - Argo workflow management
+
+  # Ingress
+  - ingress.yaml
+
+commonLabels:
+  app.kubernetes.io/managed-by: kustomize
+  app.kubernetes.io/part-of: cogninexus
+
+# Apply common annotations
+commonAnnotations:
+  version: v0.1.0
+  documentation: https://docs.cogninexus.com
+
+# Configuration for image transformation
+images:
+  - name: cogninexus/*
+    newTag: v0.1.0

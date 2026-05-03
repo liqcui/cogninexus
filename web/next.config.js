@@ -4,11 +4,14 @@ const nextConfig = {
   swcMinify: true,
 
   // API proxy configuration
+  // Client-side API calls go to the Next.js dev server (port 3000), which proxies
+  // to the actual backend via this rewrite. The destination MUST include :path* to
+  // forward the request path to the backend service.
   async rewrites() {
     return [
       {
         source: '/api/:path*',
-        destination: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/:path*',
+        destination: 'http://localhost:8080/api/:path*',
       },
     ];
   },

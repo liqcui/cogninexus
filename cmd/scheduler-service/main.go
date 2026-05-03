@@ -87,20 +87,20 @@ func main() {
 	)
 
 	// Get service URLs from environment variables or use defaults
-	gpuServiceURL := os.Getenv("GPUKUBEAI_GPU_SERVICE_URL")
+	gpuServiceURL := os.Getenv("COGNINEXUS_GPU_SERVICE_URL")
 	if gpuServiceURL == "" {
 		gpuServiceURL = defaultGPUServiceURL
 		logger.Info("Using default GPU service URL", zap.String("url", gpuServiceURL))
 	}
 
-	jobServiceURL := os.Getenv("GPUKUBEAI_JOB_SERVICE_URL")
+	jobServiceURL := os.Getenv("COGNINEXUS_JOB_SERVICE_URL")
 	if jobServiceURL == "" {
 		jobServiceURL = defaultJobServiceURL
 		logger.Info("Using default Job service URL", zap.String("url", jobServiceURL))
 	}
 
 	// Get service account token from environment
-	serviceToken := os.Getenv("GPUKUBEAI_SERVICE_TOKEN")
+	serviceToken := os.Getenv("COGNINEXUS_SERVICE_TOKEN")
 	if serviceToken == "" {
 		logger.Warn("No service token provided, service-to-service calls may fail")
 	}

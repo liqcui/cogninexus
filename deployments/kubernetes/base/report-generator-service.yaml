@@ -52,33 +52,33 @@ spec:
           value: "8082"
         - name: GIN_MODE
           value: "release"
-        - name: GPUKUBEAI_LOG_LEVEL
+        - name: COGNINEXUS_LOG_LEVEL
           value: "info"
-        - name: GPUKUBEAI_LOG_FORMAT
+        - name: COGNINEXUS_LOG_FORMAT
           value: "json"
-        - name: GPUKUBEAI_JWT_SECRET
+        - name: COGNINEXUS_JWT_SECRET
           valueFrom:
             secretKeyRef:
               name: cogninexus-jwt-secret
               key: jwt-secret
         # Storage configuration
-        - name: GPUKUBEAI_STORAGE_TYPE
+        - name: COGNINEXUS_STORAGE_TYPE
           value: "minio"  # or "local"
-        - name: GPUKUBEAI_MINIO_ENDPOINT
+        - name: COGNINEXUS_MINIO_ENDPOINT
           value: "minio.cogninexus.svc.cluster.local:9000"
-        - name: GPUKUBEAI_MINIO_ACCESS_KEY
+        - name: COGNINEXUS_MINIO_ACCESS_KEY
           valueFrom:
             secretKeyRef:
               name: minio-credentials
               key: accesskey
-        - name: GPUKUBEAI_MINIO_SECRET_KEY
+        - name: COGNINEXUS_MINIO_SECRET_KEY
           valueFrom:
             secretKeyRef:
               name: minio-credentials
               key: secretkey
-        - name: GPUKUBEAI_MINIO_BUCKET
+        - name: COGNINEXUS_MINIO_BUCKET
           value: "cogninexus-reports"
-        - name: GPUKUBEAI_MINIO_USE_SSL
+        - name: COGNINEXUS_MINIO_USE_SSL
           value: "false"
         resources:
           requests:

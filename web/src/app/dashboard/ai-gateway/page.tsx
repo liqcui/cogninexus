@@ -36,7 +36,6 @@ import {
   DollarOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import DashboardLayout from '@/components/DashboardLayout';
 import dayjs from 'dayjs';
 
 const { Title, Text, Paragraph } = Typography;
@@ -348,7 +347,7 @@ export default function AIGatewayPage() {
   ];
 
   return (
-    <DashboardLayout>
+    <>
       <div style={{ marginBottom: 24 }}>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
           <Title level={2} style={{ margin: 0 }}>AI Gateway</Title>
@@ -649,6 +648,6 @@ export default function AIGatewayPage() {
           ))}
         </Space>
       </Drawer>
-    </DashboardLayout>
+    </>
   );
 }

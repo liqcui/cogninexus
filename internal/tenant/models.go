@@ -6,34 +6,29 @@ import (
 
 // Tenant represents a tenant organization
 type Tenant struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	DisplayName     string    `json:"display_name"`
-	Description     string    `json:"description"`
-	ContactEmail    string    `json:"contact_email"`
-	ContactPhone    string    `json:"contact_phone"`
-	Status          string    `json:"status"` // active, suspended, deleted
-	GPUQuota        int       `json:"gpu_quota"`
-	StorageQuotaGB  int       `json:"storage_quota_gb"`
-	UserLimit       int       `json:"user_limit"`
-	Settings        string    `json:"settings"` // JSON settings
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	ContactEmail   string    `json:"contact_email"`
+	GPUQuota       int       `json:"gpu_quota"`
+	StorageQuotaGB int       `json:"storage_quota_gb"`
+	Status         string    `json:"status"` // active, suspended, deleted
+	Metadata       string    `json:"metadata"` // JSONB field for additional data
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // User represents a user in the system
 type User struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	Username    string    `json:"username"`
-	Email       string    `json:"email"`
-	FullName    string    `json:"full_name"`
-	PhoneNumber string    `json:"phone_number"`
-	Status      string    `json:"status"` // active, inactive, locked
-	Roles       []string  `json:"roles"`
+	ID          string     `json:"id"`
+	TenantID    string     `json:"tenant_id"`
+	Username    string     `json:"username"`
+	Email       string     `json:"email"`
+	Status      string     `json:"status"` // active, inactive, locked
+	Metadata    string     `json:"metadata"` // JSONB field for additional data
+	Roles       []string   `json:"roles,omitempty"`
 	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 // Role represents a role in the RBAC system
@@ -43,9 +38,8 @@ type Role struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	IsSystem    bool      `json:"is_system"`
-	Permissions []string  `json:"permissions"`
+	Permissions []string  `json:"permissions,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Permission represents a permission in the system
@@ -100,44 +94,32 @@ type TenantResourceQuota struct {
 // CreateTenantRequest represents a request to create a tenant
 type CreateTenantRequest struct {
 	Name           string `json:"name" binding:"required"`
-	DisplayName    string `json:"display_name" binding:"required"`
-	Description    string `json:"description"`
 	ContactEmail   string `json:"contact_email" binding:"required,email"`
-	ContactPhone   string `json:"contact_phone"`
 	GPUQuota       int    `json:"gpu_quota"`
 	StorageQuotaGB int    `json:"storage_quota_gb"`
-	UserLimit      int    `json:"user_limit"`
 }
 
 // UpdateTenantRequest represents a request to update a tenant
 type UpdateTenantRequest struct {
-	DisplayName    string `json:"display_name"`
-	Description    string `json:"description"`
 	ContactEmail   string `json:"contact_email"`
-	ContactPhone   string `json:"contact_phone"`
 	GPUQuota       *int   `json:"gpu_quota"`
 	StorageQuotaGB *int   `json:"storage_quota_gb"`
-	UserLimit      *int   `json:"user_limit"`
 	Status         string `json:"status"`
 }
 
 // CreateUserRequest represents a request to create a user
 type CreateUserRequest struct {
-	Username    string   `json:"username" binding:"required"`
-	Email       string   `json:"email" binding:"required,email"`
-	Password    string   `json:"password" binding:"required,min=8"`
-	FullName    string   `json:"full_name" binding:"required"`
-	PhoneNumber string   `json:"phone_number"`
-	RoleIDs     []string `json:"role_ids"`
+	Username string   `json:"username" binding:"required"`
+	Email    string   `json:"email" binding:"required,email"`
+	Password string   `json:"password" binding:"required,min=8"`
+	RoleIDs  []string `json:"role_ids"`
 }
 
 // UpdateUserRequest represents a request to update a user
 type UpdateUserRequest struct {
-	Email       string   `json:"email"`
-	FullName    string   `json:"full_name"`
-	PhoneNumber string   `json:"phone_number"`
-	Status      string   `json:"status"`
-	RoleIDs     []string `json:"role_ids"`
+	Email   string   `json:"email"`
+	Status  string   `json:"status"`
+	RoleIDs []string `json:"role_ids"`
 }
 
 // CreateRoleRequest represents a request to create a role
@@ -165,7 +147,6 @@ type AcceptInvitationRequest struct {
 	Token    string `json:"token" binding:"required"`
 	Username string `json:"username" binding:"required"`
 	Password string `json:"password" binding:"required,min=8"`
-	FullName string `json:"full_name" binding:"required"`
 }
 
 // ListTenantsRequest represents filters for listing tenants

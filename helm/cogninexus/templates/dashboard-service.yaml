@@ -1,0 +1,19 @@
+{{- if .Values.dashboardService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-dashboard-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: dashboard-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.dashboardService.service.type }}
+  ports:
+  - port: 8083
+    targetPort: http
+    name: http
+  selector:
+    app: dashboard-service
+    release: {{ .Release.Name }}
+{{- end }}

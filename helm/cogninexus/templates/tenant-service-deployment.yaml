@@ -1,0 +1,51 @@
+{{- if .Values.tenantService.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-tenant-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: tenant-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.tenantService.replicaCount }}
+  selector:
+    matchLabels:
+      app: tenant-service
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: tenant-service
+        release: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ include "cogninexus.serviceAccountName" . }}
+      containers:
+      - name: tenant-service
+        image: "{{ .Values.global.imageRegistry }}{{ .Values.tenantService.image.repository }}:{{ .Values.tenantService.image.tag }}"
+        imagePullPolicy: {{ .Values.tenantService.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8088
+        env:
+        - name: SERVER_PORT
+          value: "8088"
+        - name: DB_HOST
+          value: {{ include "cogninexus.postgresql.host" . | quote }}
+        - name: REDIS_ADDRESS
+          value: {{ include "cogninexus.redis.host" . | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          {{- toYaml .Values.tenantService.resources | nindent 10 }}
+{{- end }}

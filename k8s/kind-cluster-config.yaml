@@ -1,0 +1,73 @@
+# Kind集群配置 - 用于CogniNexus Workflow测试
+# 使用国内镜像加速
+
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: cogninexus-dev
+
+# 集群节点配置
+nodes:
+  # Control plane节点
+  - role: control-plane
+    image: kindest/node:v1.29.2
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "node-role.kubernetes.io/control-plane=,node-role.kubernetes.io/master="
+    extraPortMappings:
+      # 暴露Argo Workflows UI (如果需要)
+      - containerPort: 30001
+        hostPort: 30001
+        protocol: TCP
+      # 暴露其他服务端口
+      - containerPort: 30080
+        hostPort: 30080
+        protocol: TCP
+
+  # Worker节点 1
+  - role: worker
+    image: kindest/node:v1.29.2
+    labels:
+      workload: workflow
+
+  # Worker节点 2 (可选，用于测试多节点调度)
+  - role: worker
+    image: kindest/node:v1.29.2
+    labels:
+      workload: workflow
+
+# 网络配置
+networking:
+  # Pod网络CIDR
+  podSubnet: "10.244.0.0/16"
+  # Service网络CIDR
+  serviceSubnet: "10.96.0.0/12"
+  # 禁用默认CNI，我们会手动安装
+  disableDefaultCNI: false
+  # API Server端口
+  apiServerPort: 6443
+
+# 容器运行时配置
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      [plugins."io.containerd.grpc.v1.cri".registry.mirrors]
+        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."docker.io"]
+          endpoint = ["https://registry.cn-hangzhou.aliyuncs.com", "https://dockerproxy.com"]
+        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."gcr.io"]
+          endpoint = ["https://gcr.mirrors.ustc.edu.cn"]
+        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."k8s.gcr.io"]
+          endpoint = ["https://registry.cn-hangzhou.aliyuncs.com/google_containers"]
+        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."quay.io"]
+          endpoint = ["https://quay.mirrors.ustc.edu.cn"]
+        [plugins."io.containerd.grpc.v1.cri".registry.mirrors."registry.k8s.io"]
+          endpoint = ["https://registry.cn-hangzhou.aliyuncs.com/google_containers"]
+
+# Feature gates
+featureGates:
+  # 启用容器运行时类
+  RuntimeClass: true
+  # 启用其他实验性功能
+  JobTrackingWithFinalizers: true

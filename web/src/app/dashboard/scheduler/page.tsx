@@ -28,7 +28,6 @@ import {
   SaveOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import DashboardLayout from '@/components/DashboardLayout';
 import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
@@ -216,7 +215,7 @@ export default function SchedulerPage() {
   ];
 
   return (
-    <DashboardLayout>
+    <>
       <div style={{ marginBottom: 24 }}>
         <Space style={{ width: '100%', justifyContent: 'space-between' }}>
           <Title level={2} style={{ margin: 0 }}>Scheduler</Title>
@@ -388,6 +387,6 @@ export default function SchedulerPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </DashboardLayout>
+    </>
   );
 }

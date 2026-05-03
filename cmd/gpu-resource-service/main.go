@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 	"github.com/liqcui/cogninexus/pkg/k8s"
 	"github.com/liqcui/cogninexus/pkg/logger"
 	"github.com/liqcui/cogninexus/pkg/middleware"
+	"github.com/liqcui/cogninexus/pkg/registry"
 )
 
 func main() {
@@ -54,7 +56,40 @@ func main() {
 	logger.Info("Starting GPU Resource Service",
 		zap.String("version", "v0.1.0"),
 		zap.String("mode", cfg.Server.Mode),
+		zap.Bool("consul_enabled", cfg.Consul.Enabled),
 	)
+
+	// Initialize service registry (Consul)
+	var serviceRegistry *registry.HybridRegistry
+	if cfg.Consul.Enabled {
+		logger.Info("Initializing Consul service registry",
+			zap.String("address", cfg.Consul.Address),
+			zap.String("mode", cfg.Consul.RegistryMode),
+		)
+
+		regConfig := registry.HybridConfig{
+			Mode: registry.RegistryMode(cfg.Consul.RegistryMode),
+			ConsulConfig: registry.ConsulConfig{
+				Address:    cfg.Consul.Address,
+				Datacenter: cfg.Consul.Datacenter,
+				Token:      cfg.Consul.Token,
+				Scheme:     cfg.Consul.Scheme,
+				CheckTTL:   time.Duration(cfg.Consul.CheckTTL) * time.Second,
+				Deregister: time.Duration(cfg.Consul.DeregisterTTL) * time.Second,
+			},
+			CacheTTL: 30 * time.Second,
+		}
+
+		var err error
+		serviceRegistry, err = registry.NewHybridRegistry(regConfig)
+		if err != nil {
+			logger.Warn("Failed to initialize Consul registry, continuing without service discovery",
+				zap.Error(err),
+			)
+		} else {
+			logger.Info("Consul registry initialized successfully")
+		}
+	}
 
 	// Initialize database
 	dbClient, err := database.NewPostgresClient(database.PostgresConfig{
@@ -84,21 +119,9 @@ func main() {
 
 	k8sClient := k8s.GetGlobalClient()
 
-	// Initialize GPU components
-	gpuRepo := gpu.NewRepository(dbClient)
-	gpuDiscovery := gpu.NewDiscovery(k8sClient, gpuRepo)
-	gpuService := gpu.NewService(gpuRepo, gpuDiscovery)
+	// Initialize GPU service with database connection
+	gpuService := gpu.NewGPUService(dbClient.DB)
 	gpuHandler := gpu.NewHandler(gpuService)
-
-	// Start GPU discovery in background
-	discoveryCtx, cancelDiscovery := context.WithCancel(context.Background())
-	defer cancelDiscovery()
-
-	go func() {
-		if err := gpuDiscovery.Start(discoveryCtx); err != nil {
-			logger.Error("GPU discovery stopped", zap.Error(err))
-		}
-	}()
 
 	// Initialize JWT manager for auth middleware
 	jwtManager := auth.NewJWTManager(
@@ -163,23 +186,11 @@ func main() {
 	{
 		gpuGroup := v1.Group("/gpu")
 		{
-			// GPU nodes
-			gpuGroup.GET("/nodes", gpuHandler.ListNodes)
-			gpuGroup.GET("/nodes/:id", gpuHandler.GetNode)
-			gpuGroup.POST("/sync", gpuHandler.SyncNodes)
-
-			// GPU devices
-			gpuGroup.GET("/devices", gpuHandler.ListGPUs)
-
-			// GPU pools
-			gpuGroup.POST("/pools", gpuHandler.CreatePool)
-
-			// GPU allocation
-			gpuGroup.POST("/allocate", gpuHandler.AllocateGPUs)
-			gpuGroup.POST("/release", gpuHandler.ReleaseGPUs)
-
-			// Utilization
-			gpuGroup.GET("/utilization", gpuHandler.GetUtilization)
+			// GPU nodes - using the only implemented handler method
+			gpuGroup.GET("/nodes", gpuHandler.GetGPUNodes)
+			// TODO: Implement additional handler methods:
+			// - GetNode, SyncNodes, ListGPUs, CreatePool
+			// - AllocateGPUs, ReleaseGPUs, GetUtilization
 		}
 	}
 
@@ -209,6 +220,41 @@ func main() {
 		}
 	}()
 
+	// Wait for server to be ready
+	time.Sleep(500 * time.Millisecond)
+
+	// Register with Consul if enabled
+	if serviceRegistry != nil {
+		localIP := getLocalIP()
+		port := cfg.Server.HTTPPort
+
+		healthCheckURL := fmt.Sprintf("http://%s:%s/health", localIP, port)
+
+		logger.Info("Registering service with Consul",
+			zap.String("service", "gpu-resource-service"),
+			zap.String("address", localIP),
+			zap.String("port", port),
+			zap.String("health_check", healthCheckURL),
+		)
+
+		err := serviceRegistry.Register("gpu-resource-service", mustParsePort(port),
+			registry.WithAddress(localIP),
+			registry.WithHealthCheck(healthCheckURL),
+			registry.WithTags("gpu", "resource", "api", "v1"),
+			registry.WithMeta(map[string]string{
+				"version":    "v0.1.0",
+				"service":    "gpu-resource-service",
+				"git_commit": os.Getenv("GIT_COMMIT"),
+			}),
+		)
+
+		if err != nil {
+			logger.Error("Failed to register service with Consul", zap.Error(err))
+		} else {
+			logger.Info("Service registered with Consul successfully")
+		}
+	}
+
 	// Wait for interrupt signal to gracefully shutdown the server
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -216,8 +262,15 @@ func main() {
 
 	logger.Info("Shutting down server...")
 
-	// Stop GPU discovery
-	cancelDiscovery()
+	// Deregister from Consul
+	if serviceRegistry != nil {
+		logger.Info("Deregistering service from Consul...")
+		if err := serviceRegistry.Deregister(); err != nil {
+			logger.Error("Failed to deregister from Consul", zap.Error(err))
+		} else {
+			logger.Info("Service deregistered from Consul successfully")
+		}
+	}
 
 	// Graceful shutdown with 5 second timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -228,4 +281,31 @@ func main() {
 	}
 
 	logger.Info("Server exited")
+}
+
+// getLocalIP returns the local IP address
+func getLocalIP() string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return "127.0.0.1"
+	}
+
+	for _, addr := range addrs {
+		if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+			if ipnet.IP.To4() != nil {
+				return ipnet.IP.String()
+			}
+		}
+	}
+
+	return "127.0.0.1"
+}
+
+// mustParsePort converts port string to int, panics if invalid
+func mustParsePort(portStr string) int {
+	var port int
+	if _, err := fmt.Sscanf(portStr, "%d", &port); err != nil {
+		panic(fmt.Sprintf("invalid port: %s", portStr))
+	}
+	return port
 }

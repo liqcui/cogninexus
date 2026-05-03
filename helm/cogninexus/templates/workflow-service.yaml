@@ -1,0 +1,19 @@
+{{- if .Values.workflowService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-workflow-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: workflow-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.workflowService.service.type }}
+  ports:
+  - port: 8080
+    targetPort: http
+    name: http
+  selector:
+    app: workflow-service
+    release: {{ .Release.Name }}
+{{- end }}

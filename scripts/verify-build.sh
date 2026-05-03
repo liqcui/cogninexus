@@ -35,12 +35,12 @@ echo ""
 
 # Step 3: Verify no old imports remain
 echo "✓ Step 3: Checking for old import paths..."
-OLD_IMPORTS=$(grep -r "github.com/liqcui/GPUkubeAI" --include="*.go" . 2>/dev/null | wc -l | tr -d ' ')
+OLD_IMPORTS=$(grep -r "github.com/liqcui/CogniNexus" --include="*.go" . 2>/dev/null | wc -l | tr -d ' ')
 if [[ "$OLD_IMPORTS" == "0" ]]; then
     echo "  ✅ No old import paths found"
 else
     echo "  ❌ Found $OLD_IMPORTS old import paths"
-    grep -r "github.com/liqcui/GPUkubeAI" --include="*.go" .
+    grep -r "github.com/liqcui/CogniNexus" --include="*.go" .
     exit 1
 fi
 echo ""

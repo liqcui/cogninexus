@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: job-manager-service
+  namespace: cogninexus-prod
+  labels:
+    app: job-manager-service
+    version: v0.1.0
+    component: compute
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: job-manager-service
+  template:
+    metadata:
+      labels:
+        app: job-manager-service
+        version: v0.1.0
+        component: compute
+    spec:
+      serviceAccountName: job-manager-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+      - name: job-manager-service
+        image: cogninexus/job-manager-service:v0.1.0
+        ports:
+        - name: http
+          containerPort: 8082
+        - name: metrics
+          containerPort: 9090
+        env:
+        - name: SERVER_PORT
+          value: "8082"
+        - name: DB_HOST
+          value: "postgresql.cogninexus-infra.svc.cluster.local"
+        - name: DB_PORT
+          value: "5432"
+        - name: REDIS_ADDRESS
+          value: "redis.cogninexus-infra.svc.cluster.local:6379"
+        - name: KUBERNETES_IN_CLUSTER
+          value: "true"
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8082
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8082
+          initialDelaySeconds: 10
+          periodSeconds: 5
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: job-manager-service
+  namespace: cogninexus-prod
+  labels:
+    app: job-manager-service
+spec:
+  type: ClusterIP
+  selector:
+    app: job-manager-service
+  ports:
+  - name: http
+    port: 8082
+    targetPort: 8082
+  - name: metrics
+    port: 9090
+    targetPort: 9090
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: job-manager-service
+  namespace: cogninexus-prod
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: job-manager-service
+rules:
+- apiGroups: [""]
+  resources: ["pods", "pods/log", "pods/status"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: job-manager-service
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: job-manager-service
+subjects:
+- kind: ServiceAccount
+  name: job-manager-service
+  namespace: cogninexus-prod

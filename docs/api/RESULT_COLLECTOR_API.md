@@ -407,7 +407,7 @@ spec:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| GPUKUBEAI_RESULT_STORAGE_PATH | 结果存储路径 | /data/workflow-results |
+| COGNINEXUS_RESULT_STORAGE_PATH | 结果存储路径 | /data/workflow-results |
 
 ---
 

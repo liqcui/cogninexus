@@ -1,0 +1,153 @@
+{{- $gateway := include "cogninexus.fullname" . -}}
+{{- $namespace := .Values.namespace.name -}}
+
+███████╗██╗   ██╗ ██████╗ ██████╗███████╗███████╗███████╗
+██╔════╝██║   ██║██╔════╝██╔════╝██╔════╝██╔════╝██╔════╝
+███████╗██║   ██║██║     ██║     █████╗  ███████╗███████╗
+╚════██║██║   ██║██║     ██║     ██╔══╝  ╚════██║╚════██║
+███████║╚██████╔╝╚██████╗╚██████╗███████╗███████║███████║
+╚══════╝ ╚═════╝  ╚═════╝ ╚═════╝╚══════╝╚══════╝╚══════╝
+
+CogniNexus has been deployed successfully!
+
+Environment: {{ .Values.global.environment }}
+Namespace: {{ $namespace }}
+Release: {{ .Release.Name }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📋 DEPLOYMENT STATUS
+
+{{- if .Values.apiGateway.enabled }}
+✅ API Gateway: ENABLED
+   - Replicas: {{ .Values.apiGateway.replicaCount }}
+   - Port: 8000
+{{- end }}
+
+{{- if .Values.authService.enabled }}
+✅ Auth Service: ENABLED
+{{- end }}
+
+{{- if .Values.gpuResourceService.enabled }}
+✅ GPU Resource Service: ENABLED
+{{- end }}
+
+{{- if .Values.workflowService.enabled }}
+✅ Workflow Service: ENABLED
+{{- end }}
+
+{{- if .Values.jobManagerService.enabled }}
+✅ Job Manager Service: ENABLED
+{{- end }}
+
+{{- if .Values.postgresql.enabled }}
+✅ PostgreSQL: ENABLED
+   - Replicas: {{ .Values.postgresql.replicaCount }}
+{{- end }}
+
+{{- if .Values.redis.enabled }}
+✅ Redis: ENABLED
+   - Architecture: {{ .Values.redis.architecture }}
+{{- end }}
+
+{{- if .Values.consul.enabled }}
+✅ Consul: ENABLED
+   - Servers: {{ .Values.consul.server.replicas }}
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔗 ACCESSING COGNINEXUS
+
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   External URL: https://{{ .host }}
+{{- end }}
+{{- else }}
+
+   To access the API Gateway from outside the cluster:
+
+   {{- if contains "NodePort" .Values.apiGateway.service.type }}
+   export NODE_PORT=$(kubectl get --namespace {{ $namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ $gateway }}-api-gateway)
+   export NODE_IP=$(kubectl get nodes --namespace {{ $namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+   echo "API Gateway URL: http://$NODE_IP:$NODE_PORT"
+   {{- else if contains "LoadBalancer" .Values.apiGateway.service.type }}
+   export SERVICE_IP=$(kubectl get svc --namespace {{ $namespace }} {{ $gateway }}-api-gateway --template "{{"{{ range (index .status.loadBalancer.ingress 0) }}{{.}}{{ end }}"}}")
+   echo "API Gateway URL: http://$SERVICE_IP:8000"
+   {{- else if contains "ClusterIP" .Values.apiGateway.service.type }}
+   kubectl port-forward --namespace {{ $namespace }} svc/{{ $gateway }}-api-gateway 8000:8000
+   echo "API Gateway URL: http://localhost:8000"
+   {{- end }}
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📊 MONITORING STATUS
+
+{{- if .Values.prometheus.enabled }}
+   Prometheus: http://prometheus.{{ $namespace }}.svc.cluster.local:9090
+{{- end }}
+
+{{- if .Values.grafana.enabled }}
+   Grafana: http://grafana.{{ $namespace }}.svc.cluster.local:3000
+{{- end }}
+
+{{- if .Values.consul.enabled }}
+{{- if .Values.consul.ui.enabled }}
+   Consul UI: http://consul-ui.{{ $namespace }}.svc.cluster.local:8500
+{{- end }}
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔧 USEFUL COMMANDS
+
+Check deployment status:
+   kubectl get pods -n {{ $namespace }}
+
+View API Gateway logs:
+   kubectl logs -n {{ $namespace }} -l app=api-gateway -f
+
+Check service endpoints:
+   kubectl get svc -n {{ $namespace }}
+
+Access PostgreSQL:
+   kubectl exec -it -n {{ $namespace }} {{ $gateway }}-postgresql-0 -- psql -U cogninexus
+
+Access Redis CLI:
+   kubectl exec -it -n {{ $namespace }} {{ $gateway }}-redis-0 -- redis-cli
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+⚙️  NEXT STEPS
+
+1. Verify all pods are running:
+   kubectl get pods -n {{ $namespace }} -w
+
+2. Check service health:
+   kubectl exec -n {{ $namespace }} -it {{ $gateway }}-api-gateway-0 -- wget -qO- http://localhost:8000/health
+
+3. Run database migrations:
+   kubectl exec -n {{ $namespace }} -it {{ $gateway }}-api-gateway-0 -- /app/migrate
+
+4. Create initial admin user:
+   kubectl exec -n {{ $namespace }} -it {{ $gateway }}-auth-service-0 -- /app/create-admin
+
+{{- if .Values.gpu.enabled }}
+
+5. Verify GPU availability:
+   kubectl get nodes -o custom-columns=NAME:.metadata.name,GPUs:.status.capacity.'nvidia\.com/gpu'
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📚 DOCUMENTATION
+
+For more information, visit:
+   - Documentation: https://docs.cogninexus.io
+   - GitHub: https://github.com/liqcui/cogninexus
+   - Support: https://support.cogninexus.io
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Happy GPU Management! 🚀

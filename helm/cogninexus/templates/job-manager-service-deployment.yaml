@@ -1,0 +1,51 @@
+{{- if .Values.jobUmanagerService.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-job-manager-service
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: job-manager-service
+    {{- include "cogninexus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.jobUmanagerService.replicaCount }}
+  selector:
+    matchLabels:
+      app: job-manager-service
+      release: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: job-manager-service
+        release: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ include "cogninexus.serviceAccountName" . }}
+      containers:
+      - name: job-manager-service
+        image: "{{ .Values.global.imageRegistry }}{{ .Values.jobUmanagerService.image.repository }}:{{ .Values.jobUmanagerService.image.tag }}"
+        imagePullPolicy: {{ .Values.jobUmanagerService.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8084
+        env:
+        - name: SERVER_PORT
+          value: "8084"
+        - name: DB_HOST
+          value: {{ include "cogninexus.postgresql.host" . | quote }}
+        - name: REDIS_ADDRESS
+          value: {{ include "cogninexus.redis.host" . | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          {{- toYaml .Values.jobUmanagerService.resources | nindent 10 }}
+{{- end }}

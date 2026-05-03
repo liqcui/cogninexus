@@ -18,6 +18,8 @@ import {
   Descriptions,
   Tooltip,
   Popconfirm,
+  Row,
+  Col,
 } from 'antd';
 import {
   PlusOutlined,
@@ -27,11 +29,16 @@ import {
   EyeOutlined,
   ReloadOutlined,
   FileTextOutlined,
+  UnorderedListOutlined,
+  ApartmentOutlined,
+  PlayCircleOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import DashboardLayout from '@/components/DashboardLayout';
-import { jobService } from '@/services';
-import type { Job, CreateJobForm } from '@/types';
+import { jobService, workflowService } from '@/services';
+import type { Job, CreateJobForm, Workflow } from '@/types';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
@@ -41,6 +48,10 @@ const { Title, Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 export default function JobsPage() {
+  // Tab state
+  const [activeTab, setActiveTab] = useState('jobs');
+
+  // Jobs state
   const [loading, setLoading] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [total, setTotal] = useState(0);
@@ -53,9 +64,27 @@ export default function JobsPage() {
   const [logs, setLogs] = useState<string>('');
   const [form] = Form.useForm();
 
+  // Workflows state
+  const [workflowsLoading, setWorkflowsLoading] = useState(false);
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [workflowsTotal, setWorkflowsTotal] = useState(0);
+  const [workflowsPage, setWorkflowsPage] = useState(1);
+  const [workflowsPageSize, setWorkflowsPageSize] = useState(10);
+  const [workflowStats, setWorkflowStats] = useState({
+    total: 0,
+    running: 0,
+    succeeded: 0,
+    failed: 0,
+  });
+
   useEffect(() => {
-    loadJobs();
-  }, [page, pageSize]);
+    if (activeTab === 'jobs') {
+      loadJobs();
+    } else if (activeTab === 'workflows') {
+      loadWorkflows();
+      loadWorkflowStats();
+    }
+  }, [activeTab, page, pageSize, workflowsPage, workflowsPageSize]);
 
   const loadJobs = async () => {
     setLoading(true);
@@ -76,6 +105,11 @@ export default function JobsPage() {
 
   const handleCreateJob = async (values: CreateJobForm) => {
     try {
+      // 处理 image（因为 mode="tags" 返回数组）
+      if (values.image && Array.isArray(values.image)) {
+        values.image = values.image[0] || '';
+      }
+
       await jobService.create(values);
       message.success('Job created successfully');
       setCreateModalVisible(false);
@@ -93,6 +127,75 @@ export default function JobsPage() {
       loadJobs();
     } catch (error) {
       message.error('Failed to cancel job');
+    }
+  };
+
+  const loadWorkflows = async () => {
+    setWorkflowsLoading(true);
+    try {
+      const WORKFLOW_API_URL = process.env.NEXT_PUBLIC_WORKFLOW_API_URL || 'http://localhost:8080';
+      const response = await fetch(`${WORKFLOW_API_URL}/api/v1/workflows?limit=${workflowsPageSize}&offset=${(workflowsPage - 1) * workflowsPageSize}`);
+      if (response.ok) {
+        const data = await response.json();
+        setWorkflows(data.workflows || []);
+        setWorkflowsTotal(data.total || 0);
+      }
+    } catch (error) {
+      console.error('Failed to load workflows:', error);
+      setWorkflows([]);
+    } finally {
+      setWorkflowsLoading(false);
+    }
+  };
+
+  const loadWorkflowStats = async () => {
+    try {
+      const WORKFLOW_API_URL = process.env.NEXT_PUBLIC_WORKFLOW_API_URL || 'http://localhost:8080';
+      const response = await fetch(`${WORKFLOW_API_URL}/api/v1/workflows/statistics`);
+      if (response.ok) {
+        const data = await response.json();
+        setWorkflowStats({
+          total: data.total_workflows || 0,
+          running: data.running_workflows || 0,
+          succeeded: data.succeeded_workflows || 0,
+          failed: data.failed_workflows || 0,
+        });
+      }
+    } catch (error) {
+      console.error('Failed to load workflow stats:', error);
+    }
+  };
+
+  const handleStopWorkflow = async (id: string) => {
+    try {
+      await workflowService.stop(id);
+      message.success('工作流已停止');
+      loadWorkflows();
+      loadWorkflowStats();
+    } catch (error) {
+      message.error('停止工作流失败');
+    }
+  };
+
+  const handleRetryWorkflow = async (id: string) => {
+    try {
+      await workflowService.retry(id);
+      message.success('工作流重试已启动');
+      loadWorkflows();
+      loadWorkflowStats();
+    } catch (error) {
+      message.error('重试工作流失败');
+    }
+  };
+
+  const handleDeleteWorkflow = async (id: string) => {
+    try {
+      await workflowService.delete(id);
+      message.success('工作流已删除');
+      loadWorkflows();
+      loadWorkflowStats();
+    } catch (error) {
+      message.error('删除工作流失败');
     }
   };
 
@@ -258,44 +361,356 @@ export default function JobsPage() {
     },
   ];
 
+  const workflowColumns: ColumnsType<Workflow> = [
+    {
+      title: '工作流名称',
+      dataIndex: 'name',
+      key: 'name',
+      render: (name: string) => (
+        <Space>
+          <ApartmentOutlined />
+          <Text strong>{name}</Text>
+        </Space>
+      ),
+    },
+    {
+      title: 'Argo工作流',
+      dataIndex: 'argo_workflow_name',
+      key: 'argo_workflow_name',
+      render: (name: string) => <Text code>{name}</Text>,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      render: (status: string) => {
+        const statusConfig: Record<string, { color: string; icon: any; text: string }> = {
+          pending: { color: 'default', icon: <SyncOutlined />, text: '等待中' },
+          running: { color: 'processing', icon: <PlayCircleOutlined spin />, text: '运行中' },
+          succeeded: { color: 'success', icon: <CheckCircleOutlined />, text: '成功' },
+          failed: { color: 'error', icon: <CloseCircleOutlined />, text: '失败' },
+          error: { color: 'error', icon: <CloseCircleOutlined />, text: '错误' },
+        };
+        const config = statusConfig[status] || statusConfig.pending;
+        return (
+          <Tag icon={config.icon} color={config.color}>
+            {config.text}
+          </Tag>
+        );
+      },
+    },
+    {
+      title: '创建时间',
+      dataIndex: 'created_at',
+      key: 'created_at',
+      render: (date: string) => (
+        <Tooltip title={dayjs(date).format('YYYY-MM-DD HH:mm:ss')}>
+          {dayjs(date).fromNow()}
+        </Tooltip>
+      ),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 200,
+      render: (_, record) => {
+        const isRunning = record.status === 'running';
+        const isPending = record.status === 'pending';
+        const isFailed = record.status === 'failed' || record.status === 'error';
+        const isCompleted = record.status === 'succeeded' || isFailed;
+
+        return (
+          <Space size="small" wrap>
+            {/* 查看DAG - 所有状态都可查看 */}
+            <Tooltip title="查看工作流DAG">
+              <Button
+                type="default"
+                size="small"
+                icon={<ApartmentOutlined />}
+                onClick={() => {
+                  window.open(`/dashboard/workflows/${record.id}/dag`, '_blank');
+                }}
+              />
+            </Tooltip>
+
+            {/* 查看详情 - 所有状态都可查看 */}
+            <Tooltip title="查看工作流详情">
+              <Button
+                type="default"
+                size="small"
+                icon={<EyeOutlined />}
+                onClick={() => {
+                  // TODO: 实现详情查看功能
+                  message.info('详情查看功能开发中');
+                }}
+              />
+            </Tooltip>
+
+            {/* 停止 - 只有运行中或等待中可以停止 */}
+            {(isRunning || isPending) && (
+              <Popconfirm
+                title="确定要停止这个工作流吗？"
+                description="停止后可以重新运行"
+                onConfirm={() => handleStopWorkflow(record.id)}
+                okText="确定"
+                cancelText="取消"
+              >
+                <Tooltip title="停止工作流">
+                  <Button
+                    type="default"
+                    size="small"
+                    icon={<StopOutlined />}
+                    danger
+                  />
+                </Tooltip>
+              </Popconfirm>
+            )}
+
+            {/* 重试 - 只有失败的可以重试 */}
+            {isFailed && (
+              <Tooltip title="重新运行工作流">
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<SyncOutlined />}
+                  onClick={() => handleRetryWorkflow(record.id)}
+                />
+              </Tooltip>
+            )}
+
+            {/* 删除 - 只有完成（成功或失败）的可以删除 */}
+            {isCompleted && (
+              <Popconfirm
+                title="确定要删除这个工作流吗？"
+                description="删除后无法恢复"
+                onConfirm={() => handleDeleteWorkflow(record.id)}
+                okText="确定"
+                cancelText="取消"
+              >
+                <Tooltip title="删除工作流">
+                  <Button
+                    type="default"
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    danger
+                  />
+                </Tooltip>
+              </Popconfirm>
+            )}
+          </Space>
+        );
+      },
+    },
+  ];
+
   return (
-    <DashboardLayout>
-      <div style={{ marginBottom: 24 }}>
-        <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-          <Title level={2} style={{ margin: 0 }}>Jobs</Title>
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={loadJobs}>
-              Refresh
+    <>
+      {/* Tab Navigation */}
+      <Card
+        style={{
+          background: '#fff',
+          borderRadius: '8px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+          marginBottom: '24px',
+        }}
+        bodyStyle={{ padding: '24px' }}
+      >
+        <div style={{ marginBottom: '24px', borderBottom: '2px solid #f0f0f0', paddingBottom: '16px' }}>
+          <Space size={12} wrap>
+            <Button
+              type={activeTab === 'jobs' ? 'primary' : 'default'}
+              size="large"
+              icon={<UnorderedListOutlined />}
+              onClick={() => setActiveTab('jobs')}
+              style={{
+                borderRadius: '6px',
+                height: '40px',
+                paddingLeft: '20px',
+                paddingRight: '20px',
+                fontSize: '14px',
+                fontWeight: activeTab === 'jobs' ? 500 : 400,
+              }}
+            >
+              任务列表
             </Button>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setCreateModalVisible(true)}
+              type={activeTab === 'workflows' ? 'primary' : 'default'}
+              size="large"
+              icon={<ApartmentOutlined />}
+              onClick={() => setActiveTab('workflows')}
+              style={{
+                borderRadius: '6px',
+                height: '40px',
+                paddingLeft: '20px',
+                paddingRight: '20px',
+                fontSize: '14px',
+                fontWeight: activeTab === 'workflows' ? 500 : 400,
+              }}
             >
-              Create Job
+              工作流状态
             </Button>
           </Space>
-        </Space>
-      </div>
+        </div>
 
-      <Card>
-        <Table
-          columns={columns}
-          dataSource={jobs}
-          rowKey="id"
-          loading={loading}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            onChange: (newPage, newPageSize) => {
-              setPage(newPage);
-              setPageSize(newPageSize || 10);
-            },
-            showSizeChanger: true,
-            showTotal: (total) => `Total ${total} jobs`,
-          }}
-        />
+        {/* Tab Content */}
+        <div>
+          {/* Jobs Tab */}
+          {activeTab === 'jobs' && (
+            <div>
+              <div style={{ marginBottom: 24 }}>
+                <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                  <Title level={3} style={{ margin: 0 }}>任务管理</Title>
+                  <Space>
+                    <Button icon={<ReloadOutlined />} onClick={loadJobs}>
+                      刷新
+                    </Button>
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={() => setCreateModalVisible(true)}
+                    >
+                      创建任务
+                    </Button>
+                  </Space>
+                </Space>
+              </div>
+
+              <Table
+                columns={columns}
+                dataSource={jobs}
+                rowKey="id"
+                loading={loading}
+                pagination={{
+                  current: page,
+                  pageSize,
+                  total,
+                  onChange: (newPage, newPageSize) => {
+                    setPage(newPage);
+                    setPageSize(newPageSize || 10);
+                  },
+                  showSizeChanger: true,
+                  showTotal: (total) => `共 ${total} 个任务`,
+                }}
+              />
+            </div>
+          )}
+
+          {/* Workflows Tab */}
+          {activeTab === 'workflows' && (
+            <div>
+              {/* Workflow Stats Cards */}
+              <Row gutter={[16, 16]} style={{ marginBottom: '24px' }}>
+                <Col xs={24} sm={12} lg={6}>
+                  <Card
+                    style={{
+                      background: '#fff',
+                      borderRadius: '8px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                      border: '1px solid #f0f0f0',
+                    }}
+                    bodyStyle={{ padding: '16px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div>
+                        <Text type="secondary" style={{ fontSize: 12 }}>总工作流</Text>
+                        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 8 }}>{workflowStats.total}</div>
+                      </div>
+                      <ApartmentOutlined style={{ fontSize: 24, color: '#1890ff' }} />
+                    </div>
+                  </Card>
+                </Col>
+
+                <Col xs={24} sm={12} lg={6}>
+                  <Card
+                    style={{
+                      background: '#fff',
+                      borderRadius: '8px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                      border: '1px solid #f0f0f0',
+                    }}
+                    bodyStyle={{ padding: '16px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div>
+                        <Text type="secondary" style={{ fontSize: 12 }}>运行中</Text>
+                        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 8, color: '#722ed1' }}>{workflowStats.running}</div>
+                      </div>
+                      <PlayCircleOutlined style={{ fontSize: 24, color: '#722ed1' }} />
+                    </div>
+                  </Card>
+                </Col>
+
+                <Col xs={24} sm={12} lg={6}>
+                  <Card
+                    style={{
+                      background: '#fff',
+                      borderRadius: '8px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                      border: '1px solid #f0f0f0',
+                    }}
+                    bodyStyle={{ padding: '16px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div>
+                        <Text type="secondary" style={{ fontSize: 12 }}>成功</Text>
+                        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 8, color: '#52c41a' }}>{workflowStats.succeeded}</div>
+                      </div>
+                      <CheckCircleOutlined style={{ fontSize: 24, color: '#52c41a' }} />
+                    </div>
+                  </Card>
+                </Col>
+
+                <Col xs={24} sm={12} lg={6}>
+                  <Card
+                    style={{
+                      background: '#fff',
+                      borderRadius: '8px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                      border: '1px solid #f0f0f0',
+                    }}
+                    bodyStyle={{ padding: '16px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <div>
+                        <Text type="secondary" style={{ fontSize: 12 }}>失败</Text>
+                        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 8, color: '#ff4d4f' }}>{workflowStats.failed}</div>
+                      </div>
+                      <CloseCircleOutlined style={{ fontSize: 24, color: '#ff4d4f' }} />
+                    </div>
+                  </Card>
+                </Col>
+              </Row>
+
+              {/* Workflows Table */}
+              <div style={{ marginBottom: 16 }}>
+                <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                  <Title level={3} style={{ margin: 0 }}>工作流列表</Title>
+                  <Button icon={<ReloadOutlined />} onClick={loadWorkflows}>
+                    刷新
+                  </Button>
+                </Space>
+              </div>
+
+              <Table
+                columns={workflowColumns}
+                dataSource={workflows}
+                rowKey="id"
+                loading={workflowsLoading}
+                pagination={{
+                  current: workflowsPage,
+                  pageSize: workflowsPageSize,
+                  total: workflowsTotal,
+                  onChange: (newPage, newPageSize) => {
+                    setWorkflowsPage(newPage);
+                    setWorkflowsPageSize(newPageSize || 10);
+                  },
+                  showSizeChanger: true,
+                  showTotal: (total) => `共 ${total} 个工作流`,
+                }}
+              />
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* Create Job Modal */}
@@ -340,7 +755,24 @@ export default function JobsPage() {
             label="Docker Image"
             rules={[{ required: true, message: 'Please enter docker image' }]}
           >
-            <Input placeholder="pytorch/pytorch:2.0.0-cuda11.7-cudnn8-runtime" />
+            <Select
+              mode="tags"
+              maxCount={1}
+              placeholder="Select preset image or enter custom image address"
+              showSearch
+              filterOption={false}
+              options={[
+                { label: 'PyTorch 2.0 CUDA', value: 'pytorch/pytorch:2.0.0-cuda11.7-cudnn8-runtime' },
+                { label: 'PyTorch 2.1 CUDA', value: 'pytorch/pytorch:2.1.0-cuda11.8-cudnn8-runtime' },
+                { label: 'TensorFlow 2.13 GPU', value: 'tensorflow/tensorflow:2.13.0-gpu' },
+                { label: 'TensorFlow 2.15 GPU', value: 'tensorflow/tensorflow:2.15.0-gpu' },
+                { label: 'Python 3.10', value: 'python:3.10' },
+                { label: 'Python 3.11', value: 'python:3.11' },
+                { label: 'NVIDIA CUDA 11.8', value: 'nvidia/cuda:11.8.0-devel-ubuntu22.04' },
+                { label: 'NVIDIA CUDA 12.2', value: 'nvidia/cuda:12.2.0-devel-ubuntu22.04' },
+              ]}
+              style={{ width: '100%' }}
+            />
           </Form.Item>
 
           <Form.Item
@@ -451,6 +883,6 @@ export default function JobsPage() {
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{logs}</pre>
         </div>
       </Drawer>
-    </DashboardLayout>
+    </>
   );
 }

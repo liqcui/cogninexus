@@ -66,45 +66,8 @@ type ModelConfig struct {
 	IsLocal     bool              `json:"is_local"`    // 是否本地部署
 }
 
-// ChatRequest 统一的聊天请求格式 (OpenAI兼容)
-type ChatRequest struct {
-	Model       string          `json:"model"`
-	Messages    []ChatMessage   `json:"messages"`
-	Temperature float64         `json:"temperature,omitempty"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
-	Stream      bool            `json:"stream,omitempty"`
-	User        string          `json:"user,omitempty"`
-}
-
-// ChatMessage 消息结构
-type ChatMessage struct {
-	Role    string `json:"role"`    // system, user, assistant
-	Content string `json:"content"`
-}
-
-// ChatResponse 统一的响应格式
-type ChatResponse struct {
-	ID      string        `json:"id"`
-	Object  string        `json:"object"`
-	Created int64         `json:"created"`
-	Model   string        `json:"model"`
-	Choices []ChatChoice  `json:"choices"`
-	Usage   TokenUsage    `json:"usage"`
-}
-
-// ChatChoice 选项
-type ChatChoice struct {
-	Index        int         `json:"index"`
-	Message      ChatMessage `json:"message"`
-	FinishReason string      `json:"finish_reason"`
-}
-
-// TokenUsage Token使用统计
-type TokenUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
-}
+// Note: ChatRequest, ChatMessage, ChatResponse, ChatChoice, and TokenUsage
+// are defined in models.go to avoid duplication
 
 // Router 智能路由器
 type Router struct {
@@ -398,8 +361,8 @@ func (g *AIGateway) callOpenAICompatibleAPI(ctx context.Context, config *ModelCo
 		"temperature": req.Temperature,
 	}
 
-	if req.MaxTokens > 0 {
-		apiReq["max_tokens"] = req.MaxTokens
+	if req.MaxTokens != nil && *req.MaxTokens > 0 {
+		apiReq["max_tokens"] = *req.MaxTokens
 	}
 
 	return g.executeHTTPRequest(ctx, config, apiReq, g.parseOpenAIResponse)

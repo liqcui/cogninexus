@@ -1,0 +1,22 @@
+{{- if .Values.apiGateway.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cogninexus.fullname" . }}-api-gateway-config
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "cogninexus.apiGateway.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    gateway:
+      port: "{{ .Values.apiGateway.service.port }}"
+      timeout: {{ .Values.apiGateway.config.timeout }}
+      retry: {{ .Values.apiGateway.config.retry }}
+    consul:
+      enabled: {{ .Values.consul.enabled }}
+      address: {{ include "cogninexus.consul.address" . | quote }}
+    logger:
+      level: "info"
+      format: "json"
+      output: "stdout"
+{{- end }}

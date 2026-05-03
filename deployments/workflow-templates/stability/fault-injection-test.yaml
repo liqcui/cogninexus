@@ -1,0 +1,497 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: fault-injection-test
+  namespace: cogninexus
+  labels:
+    category: stability-test
+    test-type: fault-injection
+    template-version: "v1.0"
+  annotations:
+    description: "故障注入测试 (Chaos Engineering)"
+    author: "CogniNexus Platform"
+spec:
+  arguments:
+    parameters:
+    - name: fault-types
+      value: "pod-kill,network-delay,disk-stress"
+      description: "故障类型列表 (逗号分隔): pod-kill, network-delay, cpu-stress, memory-stress, disk-stress, io-stress"
+    - name: fault-duration-seconds
+      value: "60"
+      description: "每个故障持续时间（秒）"
+    - name: recovery-wait-seconds
+      value: "30"
+      description: "故障恢复后等待时间（秒）"
+    - name: target-namespace
+      value: "cogninexus"
+      description: "目标命名空间"
+
+  entrypoint: main
+
+  templates:
+  - name: main
+    steps:
+    - - name: prepare-baseline
+        template: baseline-measurement
+    - - name: inject-faults
+        template: fault-injection-loop
+    - - name: analyze-resilience
+        template: resilience-analysis
+
+  # ==================== 基线测量 ====================
+  - name: baseline-measurement
+    metadata:
+      annotations:
+        description: "测量系统基线性能"
+    container:
+      image: python:3.11-slim
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "📏 Measuring Baseline Performance"
+
+        apt-get update -qq && apt-get install -y -qq curl jq
+
+        # 安装kubectl
+        curl -LO "https://dl.k8s.io/release/v1.28.0/bin/linux/amd64/kubectl"
+        chmod +x kubectl
+        mv kubectl /usr/local/bin/
+
+        python3 << 'EOFPYTHON'
+        import json
+        import subprocess
+        import time
+        from datetime import datetime
+
+        def get_pod_status(namespace):
+            result = subprocess.run(
+                ["kubectl", "get", "pods", "-n", namespace, "-o", "json"],
+                capture_output=True,
+                text=True
+            )
+            if result.returncode == 0:
+                pods = json.loads(result.stdout)
+                return {
+                    "total_pods": len(pods["items"]),
+                    "running_pods": sum(1 for p in pods["items"] if p["status"]["phase"] == "Running"),
+                    "pending_pods": sum(1 for p in pods["items"] if p["status"]["phase"] == "Pending"),
+                    "failed_pods": sum(1 for p in pods["items"] if p["status"]["phase"] == "Failed")
+                }
+            return {}
+
+        baseline = {
+            "timestamp": datetime.now().isoformat(),
+            "namespace": "{{workflow.parameters.target-namespace}}",
+            "pod_status": get_pod_status("{{workflow.parameters.target-namespace}}"),
+            "system_healthy": True
+        }
+
+        with open("/results/baseline.json", "w") as f:
+            json.dump(baseline, f, indent=2)
+
+        print("✅ Baseline measurement completed")
+        print(json.dumps(baseline, indent=2))
+        EOFPYTHON
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: baseline
+        path: /results/baseline.json
+        s3:
+          key: "{{workflow.name}}/baseline.json"
+
+  # ==================== 故障注入循环 ====================
+  - name: fault-injection-loop
+    metadata:
+      annotations:
+        description: "执行故障注入测试"
+    inputs:
+      artifacts:
+      - name: baseline
+        path: /results/baseline.json
+        s3:
+          key: "{{workflow.name}}/baseline.json"
+    container:
+      image: ubuntu:22.04
+      command: [bash, -c]
+      args:
+      - |
+        set -e
+        echo "💥 Starting Fault Injection Tests"
+
+        # 安装依赖
+        apt-get update -qq
+        apt-get install -y -qq curl jq python3 python3-pip stress-ng iproute2 iotop
+
+        # 安装kubectl
+        curl -LO "https://dl.k8s.io/release/v1.28.0/bin/linux/amd64/kubectl"
+        chmod +x kubectl
+        mv kubectl /usr/local/bin/
+
+        FAULT_TYPES=($(echo "{{workflow.parameters.fault-types}}" | tr ',' ' '))
+        FAULT_DURATION={{workflow.parameters.fault-duration-seconds}}
+        RECOVERY_WAIT={{workflow.parameters.recovery-wait-seconds}}
+
+        python3 << 'EOFPYTHON'
+        import json
+        import subprocess
+        import time
+        import random
+        from datetime import datetime
+
+        FAULT_TYPES = "{{workflow.parameters.fault-types}}".split(",")
+        FAULT_DURATION = {{workflow.parameters.fault-duration-seconds}}
+        RECOVERY_WAIT = {{workflow.parameters.recovery-wait-seconds}}
+        TARGET_NAMESPACE = "{{workflow.parameters.target-namespace}}"
+
+        fault_results = []
+
+        for fault_type in FAULT_TYPES:
+            print(f"\n{'=' * 60}")
+            print(f"🔧 Injecting Fault: {fault_type}")
+            print(f"{'=' * 60}")
+
+            fault_start = time.time()
+            fault_result = {
+                "fault_type": fault_type,
+                "start_time": datetime.now().isoformat(),
+                "duration_seconds": FAULT_DURATION,
+                "status": "UNKNOWN",
+                "impact": {},
+                "recovery_time_seconds": 0
+            }
+
+            try:
+                if fault_type == "pod-kill":
+                    # Pod终止测试
+                    print("  Killing random pod...")
+                    pods_result = subprocess.run(
+                        ["kubectl", "get", "pods", "-n", TARGET_NAMESPACE, "-o", "json"],
+                        capture_output=True,
+                        text=True
+                    )
+
+                    if pods_result.returncode == 0:
+                        pods = json.loads(pods_result.stdout)
+                        if pods["items"]:
+                            target_pod = random.choice(pods["items"])
+                            pod_name = target_pod["metadata"]["name"]
+
+                            print(f"  Deleting pod: {pod_name}")
+                            subprocess.run(
+                                ["kubectl", "delete", "pod", pod_name, "-n", TARGET_NAMESPACE, "--wait=false"],
+                                timeout=10
+                            )
+
+                            # 等待Pod重启
+                            recovery_start = time.time()
+                            max_wait = 120  # 最多等待2分钟
+
+                            while time.time() - recovery_start < max_wait:
+                                check_result = subprocess.run(
+                                    ["kubectl", "get", "pod", pod_name, "-n", TARGET_NAMESPACE, "-o", "json"],
+                                    capture_output=True,
+                                    text=True
+                                )
+
+                                if check_result.returncode == 0:
+                                    pod_status = json.loads(check_result.stdout)
+                                    if pod_status.get("status", {}).get("phase") == "Running":
+                                        fault_result["recovery_time_seconds"] = time.time() - recovery_start
+                                        print(f"  ✅ Pod recovered in {fault_result['recovery_time_seconds']:.2f}s")
+                                        break
+
+                                time.sleep(5)
+
+                            fault_result["status"] = "COMPLETED"
+
+                elif fault_type == "cpu-stress":
+                    # CPU压力测试
+                    print(f"  Injecting CPU stress for {FAULT_DURATION}s...")
+                    subprocess.run(
+                        ["stress-ng", "--cpu", "4", "--timeout", f"{FAULT_DURATION}s", "--metrics-brief"],
+                        timeout=FAULT_DURATION + 10
+                    )
+                    fault_result["status"] = "COMPLETED"
+
+                elif fault_type == "memory-stress":
+                    # 内存压力测试
+                    print(f"  Injecting memory stress for {FAULT_DURATION}s...")
+                    subprocess.run(
+                        ["stress-ng", "--vm", "2", "--vm-bytes", "75%", "--timeout", f"{FAULT_DURATION}s"],
+                        timeout=FAULT_DURATION + 10
+                    )
+                    fault_result["status"] = "COMPLETED"
+
+                elif fault_type == "disk-stress":
+                    # 磁盘I/O压力测试
+                    print(f"  Injecting disk I/O stress for {FAULT_DURATION}s...")
+                    subprocess.run(
+                        ["stress-ng", "--hdd", "4", "--timeout", f"{FAULT_DURATION}s"],
+                        timeout=FAULT_DURATION + 10
+                    )
+                    fault_result["status"] = "COMPLETED"
+
+                elif fault_type == "network-delay":
+                    # 网络延迟注入 (使用tc)
+                    print(f"  Injecting network delay (100ms) for {FAULT_DURATION}s...")
+                    subprocess.run(["tc", "qdisc", "add", "dev", "eth0", "root", "netem", "delay", "100ms"])
+                    time.sleep(FAULT_DURATION)
+                    subprocess.run(["tc", "qdisc", "del", "dev", "eth0", "root"], stderr=subprocess.DEVNULL)
+                    fault_result["status"] = "COMPLETED"
+
+                elif fault_type == "io-stress":
+                    # I/O压力测试
+                    print(f"  Injecting I/O stress for {FAULT_DURATION}s...")
+                    subprocess.run(
+                        ["stress-ng", "--io", "4", "--timeout", f"{FAULT_DURATION}s"],
+                        timeout=FAULT_DURATION + 10
+                    )
+                    fault_result["status"] = "COMPLETED"
+
+                else:
+                    print(f"  ⚠️  Unknown fault type: {fault_type}")
+                    fault_result["status"] = "SKIPPED"
+
+            except Exception as e:
+                print(f"  ❌ Fault injection failed: {e}")
+                fault_result["status"] = "FAILED"
+                fault_result["error"] = str(e)
+
+            fault_result["end_time"] = datetime.now().isoformat()
+            fault_result["total_duration_seconds"] = time.time() - fault_start
+
+            fault_results.append(fault_result)
+
+            # 恢复等待
+            if fault_result["status"] == "COMPLETED":
+                print(f"  Waiting {RECOVERY_WAIT}s for system recovery...")
+                time.sleep(RECOVERY_WAIT)
+
+        # 保存结果
+        final_results = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "fault_tests": fault_results,
+            "total_faults": len(fault_results),
+            "successful_faults": sum(1 for r in fault_results if r["status"] == "COMPLETED"),
+            "failed_faults": sum(1 for r in fault_results if r["status"] == "FAILED")
+        }
+
+        with open("/results/fault_injection_results.json", "w") as f:
+            json.dump(final_results, f, indent=2)
+
+        print(f"\n{'=' * 60}")
+        print("✅ Fault Injection Tests Completed")
+        print(f"  Total Faults: {final_results['total_faults']}")
+        print(f"  Successful: {final_results['successful_faults']}")
+        print(f"  Failed: {final_results['failed_faults']}")
+        print(f"{'=' * 60}")
+        EOFPYTHON
+      securityContext:
+        privileged: true  # 需要特权模式执行tc等命令
+        capabilities:
+          add: ["NET_ADMIN", "SYS_ADMIN"]
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: fault-results
+        path: /results/fault_injection_results.json
+        s3:
+          key: "{{workflow.name}}/fault_injection_results.json"
+
+  # ==================== 韧性分析 ====================
+  - name: resilience-analysis
+    metadata:
+      annotations:
+        description: "分析系统韧性和恢复能力"
+    inputs:
+      artifacts:
+      - name: baseline
+        path: /results/baseline.json
+        s3:
+          key: "{{workflow.name}}/baseline.json"
+      - name: fault-results
+        path: /results/fault_injection_results.json
+        s3:
+          key: "{{workflow.name}}/fault_injection_results.json"
+    container:
+      image: python:3.11-slim
+      command: [python, -c]
+      args:
+      - |
+        import json
+        from datetime import datetime
+
+        with open("/results/baseline.json") as f:
+            baseline = json.load(f)
+
+        with open("/results/fault_injection_results.json") as f:
+            fault_results = json.load(f)
+
+        analysis = {
+            "workflow_name": "{{workflow.name}}",
+            "timestamp": datetime.now().isoformat(),
+            "resilience_score": 0,
+            "recovery_metrics": {},
+            "fault_tolerance": {},
+            "recommendations": [],
+            "status": "UNKNOWN"
+        }
+
+        fault_tests = fault_results["fault_tests"]
+
+        # 计算恢复指标
+        recovery_times = [f["recovery_time_seconds"] for f in fault_tests if f.get("recovery_time_seconds", 0) > 0]
+
+        if recovery_times:
+            analysis["recovery_metrics"] = {
+                "average_recovery_time_seconds": sum(recovery_times) / len(recovery_times),
+                "max_recovery_time_seconds": max(recovery_times),
+                "min_recovery_time_seconds": min(recovery_times),
+                "recovery_rate": len(recovery_times) / len(fault_tests) * 100
+            }
+
+        # 计算容错性
+        successful_faults = fault_results["successful_faults"]
+        total_faults = fault_results["total_faults"]
+
+        if total_faults > 0:
+            success_rate = (successful_faults / total_faults) * 100
+            analysis["fault_tolerance"]["injection_success_rate"] = success_rate
+
+        # 计算韧性得分
+        # 韧性得分 = 40%恢复速度 + 30%成功率 + 30%无严重影响
+        recovery_score = 0
+        if recovery_times:
+            avg_recovery = analysis["recovery_metrics"]["average_recovery_time_seconds"]
+            # 30秒内恢复得满分，超过2分钟得0分
+            recovery_score = max(0, min(100, (120 - avg_recovery) / 90 * 100))
+
+        success_score = success_rate if total_faults > 0 else 0
+
+        # 无严重影响得分 (假设所有成功注入的故障都被容忍)
+        impact_score = (successful_faults / total_faults * 100) if total_faults > 0 else 0
+
+        resilience_score = recovery_score * 0.4 + success_score * 0.3 + impact_score * 0.3
+        analysis["resilience_score"] = resilience_score
+
+        # 判断韧性等级
+        if resilience_score >= 90:
+            analysis["status"] = "EXCELLENT"
+        elif resilience_score >= 75:
+            analysis["status"] = "GOOD"
+        elif resilience_score >= 60:
+            analysis["status"] = "ACCEPTABLE"
+        else:
+            analysis["status"] = "POOR"
+
+        # 生成建议
+        if recovery_times and analysis["recovery_metrics"]["average_recovery_time_seconds"] > 60:
+            analysis["recommendations"].append(
+                f"平均恢复时间{analysis['recovery_metrics']['average_recovery_time_seconds']:.1f}秒较长，"
+                "建议优化健康检查和自动重启机制"
+            )
+
+        if success_rate < 100:
+            failed_count = total_faults - successful_faults
+            analysis["recommendations"].append(
+                f"{failed_count}个故障注入失败，建议检查故障注入工具配置"
+            )
+
+        # 针对特定故障类型的建议
+        for fault in fault_tests:
+            if fault["fault_type"] == "pod-kill" and fault.get("recovery_time_seconds", 999) > 120:
+                analysis["recommendations"].append(
+                    "Pod重启时间超过2分钟，建议检查镜像拉取速度和初始化脚本"
+                )
+
+        if not analysis["recommendations"]:
+            analysis["recommendations"].append(
+                "系统韧性良好，可以有效应对各类故障场景"
+            )
+
+        # 详细报告
+        analysis["detailed_report"] = {
+            "total_fault_tests": total_faults,
+            "successful_injections": successful_faults,
+            "failed_injections": total_faults - successful_faults,
+            "fault_breakdown": {}
+        }
+
+        for fault in fault_tests:
+            fault_type = fault["fault_type"]
+            if fault_type not in analysis["detailed_report"]["fault_breakdown"]:
+                analysis["detailed_report"]["fault_breakdown"][fault_type] = {
+                    "count": 0,
+                    "success": 0,
+                    "recovery_times": []
+                }
+
+            analysis["detailed_report"]["fault_breakdown"][fault_type]["count"] += 1
+
+            if fault["status"] == "COMPLETED":
+                analysis["detailed_report"]["fault_breakdown"][fault_type]["success"] += 1
+
+            if fault.get("recovery_time_seconds"):
+                analysis["detailed_report"]["fault_breakdown"][fault_type]["recovery_times"].append(
+                    fault["recovery_time_seconds"]
+                )
+
+        with open("/results/resilience_analysis.json", "w") as f:
+            json.dump(analysis, f, indent=2)
+
+        print("=" * 60)
+        print("📊 Resilience Analysis Report")
+        print("=" * 60)
+        print(f"Status: {analysis['status']}")
+        print(f"Resilience Score: {analysis['resilience_score']:.2f}/100")
+        print()
+        print(f"Fault Tests:")
+        print(f"  Total: {total_faults}")
+        print(f"  Successful Injections: {successful_faults}")
+        print(f"  Failed Injections: {total_faults - successful_faults}")
+        print()
+        if recovery_times:
+            print(f"Recovery Metrics:")
+            print(f"  Average Recovery Time: {analysis['recovery_metrics']['average_recovery_time_seconds']:.2f}s")
+            print(f"  Max Recovery Time: {analysis['recovery_metrics']['max_recovery_time_seconds']:.2f}s")
+            print(f"  Min Recovery Time: {analysis['recovery_metrics']['min_recovery_time_seconds']:.2f}s")
+            print()
+        if analysis["recommendations"]:
+            print("💡 Recommendations:")
+            for i, rec in enumerate(analysis["recommendations"], 1):
+                print(f"  {i}. {rec}")
+        print("=" * 60)
+      volumeMounts:
+      - name: results
+        mountPath: /results
+    outputs:
+      artifacts:
+      - name: resilience-analysis
+        path: /results/resilience_analysis.json
+        s3:
+          key: "{{workflow.name}}/resilience_analysis.json"
+      parameters:
+      - name: resilience_score
+        valueFrom:
+          path: /results/resilience_analysis.json
+          jsonPath: '{.resilience_score}'
+      - name: status
+        valueFrom:
+          path: /results/resilience_analysis.json
+          jsonPath: '{.status}'
+
+  volumeClaimTemplates:
+  - metadata:
+      name: results
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 1Gi

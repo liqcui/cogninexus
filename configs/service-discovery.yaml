@@ -1,0 +1,164 @@
+# Service Discovery Configuration
+# Version: 1.0.0
+# Description: Defines static service endpoints and discovery strategy
+
+version: "1.0"
+
+# Service Discovery Mode
+# - static: Use only YAML configuration (no Consul)
+# - consul: Use only Consul for service discovery
+# - hybrid: Use Consul with YAML fallback (recommended)
+discovery:
+  mode: hybrid
+
+  # Static Service Configuration
+  # These endpoints are always available as fallback
+  services:
+    auth-service:
+      endpoints:
+        - "http://localhost:8081"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - auth
+        - api
+        - v1
+
+    gpu-resource-service:
+      endpoints:
+        - "http://localhost:8082"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - gpu
+        - resource
+        - api
+        - v1
+
+    workflow-service:
+      endpoints:
+        - "http://localhost:8080"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - workflow
+        - api
+        - v1
+
+    dashboard-service:
+      endpoints:
+        - "http://localhost:8083"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - dashboard
+        - api
+        - v1
+
+    job-manager-service:
+      endpoints:
+        - "http://localhost:8084"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - job
+        - manager
+        - api
+        - v1
+
+    billing-service:
+      endpoints:
+        - "http://localhost:8085"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - billing
+        - api
+        - v1
+
+    monitor-service:
+      endpoints:
+        - "http://localhost:8086"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - monitor
+        - metrics
+        - api
+        - v1
+
+    scheduler-service:
+      endpoints:
+        - "http://localhost:8087"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - scheduler
+        - api
+        - v1
+
+    tenant-service:
+      endpoints:
+        - "http://localhost:8088"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - tenant
+        - api
+        - v1
+
+    settings-service:
+      endpoints:
+        - "http://localhost:8089"
+      version: "v1"
+      healthCheck: "/health"
+      tags:
+        - settings
+        - llm
+        - api
+        - v1
+
+  # Consul Configuration (optional)
+  consul:
+    enabled: false  # Set to true to enable Consul
+    address: "localhost:8500"
+    datacenter: "dc1"
+    scheme: "http"
+    token: ""  # Consul ACL token if required
+
+    # Fallback Strategy
+    # - static: Use static configuration when Consul fails
+    # - error: Return error when Consul fails
+    fallback:
+      strategy: "static"
+      timeout: "5s"
+      retries: 3
+
+    # Service Health Check
+    healthCheck:
+      interval: "5s"
+      timeout: "5s"
+      deregisterAfter: "30s"
+
+    # Cache Configuration
+    cache:
+      enabled: true
+      ttl: "30s"  # Time-to-live for cached service addresses
+
+# Load Balancing Strategy
+loadBalancing:
+  strategy: "round-robin"  # round-robin | least-connections | random
+  healthCheckEnabled: true
+
+# Circuit Breaker Configuration
+circuitBreaker:
+  enabled: false  # Future enhancement
+  threshold: 5
+  timeout: "30s"
+  halfOpenRequests: 3
+
+# Rate Limiting Configuration
+rateLimiting:
+  enabled: false  # Future enhancement
+  requestsPerSecond: 100
+  burst: 200

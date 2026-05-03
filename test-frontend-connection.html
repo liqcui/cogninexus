@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>CogniNexus Frontend Connection Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .success { background-color: #d4edda; border-color: #c3e6cb; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; }
+        .loading { background-color: #fff3cd; border-color: #ffeaa7; }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 CogniNexus 前端连接测试</h1>
+
+    <div class="test-section">
+        <h2>测试配置</h2>
+        <p><strong>后端API地址:</strong> <span id="apiUrl">http://localhost:8080</span></p>
+        <button onclick="changePort()">切换到8084端口</button>
+    </div>
+
+    <div id="test1" class="test-section">
+        <h2>测试1: 健康检查</h2>
+        <button onclick="testHealth()">运行测试</button>
+        <div id="health-result"></div>
+    </div>
+
+    <div id="test2" class="test-section">
+        <h2>测试2: AI聊天</h2>
+        <button onclick="testChat()">运行测试 (10-15秒)</button>
+        <div id="chat-result"></div>
+    </div>
+
+    <div id="test3" class="test-section">
+        <h2>测试3: AI生成工作流</h2>
+        <input type="text" id="workflow-prompt" placeholder="输入工作流描述" style="width: 500px; padding: 8px;">
+        <button onclick="testGenerateWorkflow()">运行测试 (30-90秒)</button>
+        <div id="workflow-result"></div>
+    </div>
+
+    <script>
+        let API_BASE = 'http://localhost:8080';
+
+        function changePort() {
+            if (API_BASE.includes('8080')) {
+                API_BASE = 'http://localhost:8084';
+            } else {
+                API_BASE = 'http://localhost:8080';
+            }
+            document.getElementById('apiUrl').textContent = API_BASE;
+            alert('API地址已切换到: ' + API_BASE);
+        }
+
+        async function testHealth() {
+            const resultDiv = document.getElementById('health-result');
+            resultDiv.innerHTML = '<p>⏳ 正在测试...</p>';
+
+            try {
+                const response = await fetch(`${API_BASE}/health`);
+                const data = await response.json();
+
+                resultDiv.innerHTML = `
+                    <p style="color: green;">✅ 成功!</p>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+                document.getElementById('test1').className = 'test-section success';
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p style="color: red;">❌ 失败</p>
+                    <p>错误: ${error.message}</p>
+                    <p>提示: 请确保后端服务运行在 ${API_BASE}</p>
+                `;
+                document.getElementById('test1').className = 'test-section error';
+            }
+        }
+
+        async function testChat() {
+            const resultDiv = document.getElementById('chat-result');
+            resultDiv.innerHTML = '<p>⏳ AI处理中，请稍候 (10-15秒)...</p>';
+            document.getElementById('test2').className = 'test-section loading';
+
+            const startTime = Date.now();
+
+            try {
+                const response = await fetch(`${API_BASE}/api/v1/ai/chat`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        messages: [
+                            {
+                                role: 'user',
+                                content: '用一句话介绍CogniNexus'
+                            }
+                        ]
+                    })
+                });
+
+                const data = await response.json();
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <p style="color: green;">✅ 成功! (用时: ${duration}秒)</p>
+                        <p><strong>AI响应:</strong></p>
+                        <pre>${data.response}</pre>
+                    `;
+                    document.getElementById('test2').className = 'test-section success';
+                } else {
+                    throw new Error(`HTTP ${response.status}: ${JSON.stringify(data)}`);
+                }
+            } catch (error) {
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+                resultDiv.innerHTML = `
+                    <p style="color: red;">❌ 失败 (用时: ${duration}秒)</p>
+                    <p>错误: ${error.message}</p>
+                `;
+                document.getElementById('test2').className = 'test-section error';
+            }
+        }
+
+        async function testGenerateWorkflow() {
+            const prompt = document.getElementById('workflow-prompt').value || '训练一个ResNet-50模型';
+            const resultDiv = document.getElementById('workflow-result');
+            resultDiv.innerHTML = '<p>⏳ AI正在生成工作流模板，请耐心等待 (30-90秒)...</p>';
+            document.getElementById('test3').className = 'test-section loading';
+
+            const startTime = Date.now();
+
+            try {
+                const response = await fetch(`${API_BASE}/api/v1/ai/generate-template`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        user_input: prompt
+                    })
+                });
+
+                const data = await response.json();
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <p style="color: green;">✅ 成功! (用时: ${duration}秒)</p>
+                        <p><strong>生成的工作流:</strong></p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                    document.getElementById('test3').className = 'test-section success';
+                } else {
+                    throw new Error(`HTTP ${response.status}: ${JSON.stringify(data)}`);
+                }
+            } catch (error) {
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+                resultDiv.innerHTML = `
+                    <p style="color: red;">❌ 失败 (用时: ${duration}秒)</p>
+                    <p>错误: ${error.message}</p>
+                    <p>提示: 确保使用正确的请求格式 {"user_input": "..."}</p>
+                `;
+                document.getElementById('test3').className = 'test-section error';
+            }
+        }
+    </script>
+</body>
+</html>

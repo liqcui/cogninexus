@@ -1,228 +1,333 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Row, Col, Card, Statistic, Typography, Spin, Progress } from 'antd';
-import {
-  CloudServerOutlined,
-  RocketOutlined,
-  UserOutlined,
-  DollarOutlined,
-  ThunderboltOutlined,
-  DatabaseOutlined,
-} from '@ant-design/icons';
-import DashboardLayout from '@/components/DashboardLayout';
-import { gpuService, jobService, tenantService, billingService } from '@/services';
-import type { Statistics } from '@/types';
-import { useAuthStore } from '@/store/auth';
+import { Card, Typography } from 'antd';
+import { ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 
-const { Title } = Typography;
+const { Title, Text } = Typography;
+
+// 统计卡片数据类型
+interface StatCardData {
+  title: string;
+  value: string | number;
+  unit?: string;
+  trend?: {
+    value: string;
+    isUp: boolean;
+  };
+  status?: string;
+  borderColor: string;
+}
+
+// GPU集群数据类型
+interface ClusterData {
+  model: string;
+  count: number;
+  color: string;
+}
 
 export default function Dashboard() {
-  const { user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
-  const [gpuStats, setGpuStats] = useState<any>(null);
-  const [jobStats, setJobStats] = useState<any>(null);
-  const [tenantStats, setTenantStats] = useState<Statistics | null>(null);
-  const [billingStats, setBillingStats] = useState<any>(null);
+  const [stats, setStats] = useState({
+    totalGPU: 0,
+    availableGPU: 0,
+    runningJobs: 0,
+    activeWorkflows: 0,
+    avgUtilization: 0,
+  });
 
+  const [clusterData, setClusterData] = useState<ClusterData[]>([]);
+
+  // 从API获取实时数据
   useEffect(() => {
-    loadDashboardData();
+    const fetchStats = async () => {
+      try {
+        // 调用后端Dashboard API (通过API Gateway路由到Observability Service)
+        // API Gateway (8000) → Observability Service (8086)
+        const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+        const response = await fetch(`${API_BASE}/api/v1/dashboard/stats`);
+        if (response.ok) {
+          const data = await response.json();
+
+          // 更新统计数据
+          setStats({
+            totalGPU: data.total_gpus || 0,
+            availableGPU: data.available_gpus || 0,
+            runningJobs: data.running_jobs || 0,
+            activeWorkflows: data.active_workflows || 0,
+            // 计算平均利用率
+            avgUtilization: data.total_gpus > 0
+              ? ((data.total_gpus - data.available_gpus) / data.total_gpus * 100).toFixed(1)
+              : 0,
+          });
+
+          // TODO: 从后端获取集群数据（不同GPU型号的分布）
+          // 暂时使用模拟数据，等后端API支持后替换
+          setClusterData([
+            { model: 'A100', count: Math.floor(data.total_gpus * 0.4) || 0, color: '#52c41a' },
+            { model: 'H100', count: Math.floor(data.total_gpus * 0.3) || 0, color: '#1890ff' },
+            { model: 'V100', count: Math.floor(data.total_gpus * 0.2) || 0, color: '#faad14' },
+            { model: 'T4', count: Math.floor(data.total_gpus * 0.1) || 0, color: '#ff4d4f' },
+          ]);
+        }
+      } catch (error) {
+        console.error('Failed to fetch dashboard stats:', error);
+        // API调用失败时不设置默认值，保持为0
+      }
+    };
+
+    fetchStats();
+    const interval = setInterval(fetchStats, 30000); // 每30秒刷新
+    return () => clearInterval(interval);
   }, []);
 
-  const loadDashboardData = async () => {
-    setLoading(true);
-    try {
-      const [gpuData, jobData, tenantData, billingData] = await Promise.all([
-        gpuService.getNodes().catch(() => ({ data: [], total: 0 })),
-        jobService.getStatistics().catch(() => ({})),
-        user?.tenant_id
-          ? tenantService.getStatistics(user.tenant_id).catch(() => null)
-          : Promise.resolve(null),
-        billingService.getStatistics().catch(() => ({})),
-      ]);
+  // 统计卡片配置
+  const statCards: StatCardData[] = [
+    {
+      title: '可用GPU',
+      value: stats.availableGPU,
+      status: `总共${stats.totalGPU}个`,
+      borderColor: '#52c41a',
+    },
+    {
+      title: '运行任务',
+      value: stats.runningJobs,
+      status: '正在执行',
+      borderColor: '#1890ff',
+    },
+    {
+      title: '活跃工作流',
+      value: stats.activeWorkflows,
+      status: '工作流数',
+      borderColor: '#faad14',
+    },
+    {
+      title: 'GPU平均利用率',
+      value: `${stats.avgUtilization}%`,
+      status: '资源使用率',
+      borderColor: '#722ed1',
+    },
+  ];
 
-      // Calculate GPU stats
-      const totalGPUs = gpuData.data?.reduce((sum: number, node: any) => sum + node.gpu_count, 0) || 0;
-      setGpuStats({ total: totalGPUs, nodes: gpuData.total });
-
-      setJobStats(jobData);
-      setTenantStats(tenantData);
-      setBillingStats(billingData);
-    } catch (error) {
-      console.error('Failed to load dashboard data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <DashboardLayout>
-        <div style={{ textAlign: 'center', padding: '100px 0' }}>
-          <Spin size="large" />
-        </div>
-      </DashboardLayout>
-    );
-  }
-
-  const gpuUtilization = tenantStats?.gpu_utilization || 0;
-  const storageUtilization = tenantStats?.storage_utilization || 0;
+  // 计算最大值用于柱状图比例（降低最大高度）
+  const maxCount = Math.max(...clusterData.map(d => d.count));
 
   return (
-    <DashboardLayout>
-      <Title level={2}>Dashboard</Title>
-
-      <Row gutter={[16, 16]} style={{ marginTop: 24 }}>
-        {/* GPU Resources */}
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="Total GPUs"
-              value={gpuStats?.total || 0}
-              prefix={<CloudServerOutlined />}
-              valueStyle={{ color: '#3f8600' }}
-            />
-            <div style={{ marginTop: 16 }}>
-              <Progress
-                percent={Math.round(gpuUtilization)}
-                size="small"
-                status={gpuUtilization > 80 ? 'exception' : 'active'}
-              />
-              <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>
-                GPU Nodes: {gpuStats?.nodes || 0}
+    <div style={{ width: '100%', minWidth: 1100 }}>
+      {/* 统计卡片 */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(4, 1fr)',
+        gap: '12px',
+        marginBottom: '16px'
+      }}>
+        {statCards.map((card, index) => (
+          <div key={index}>
+            <Card
+              bordered={false}
+              style={{
+                borderLeft: `4px solid ${card.borderColor}`,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+                height: '100px',
+              }}
+              bodyStyle={{ padding: '12px', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+            >
+              <div>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {card.title}
+                </Text>
+                <div style={{ marginTop: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 28,
+                      fontWeight: 600,
+                      color: card.borderColor,
+                      lineHeight: 1,
+                    }}
+                  >
+                    {card.value}
+                  </Text>
+                </div>
               </div>
-            </div>
-          </Card>
-        </Col>
-
-        {/* Running Jobs */}
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="Running Jobs"
-              value={jobStats?.running_jobs || 0}
-              prefix={<RocketOutlined />}
-              valueStyle={{ color: '#1890ff' }}
-            />
-            <div style={{ marginTop: 16, fontSize: 12, color: '#666' }}>
-              Total Jobs: {jobStats?.total_jobs || 0}
-            </div>
-          </Card>
-        </Col>
-
-        {/* Active Users */}
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="Active Users"
-              value={tenantStats?.active_users || 0}
-              prefix={<UserOutlined />}
-              valueStyle={{ color: '#722ed1' }}
-            />
-            <div style={{ marginTop: 16, fontSize: 12, color: '#666' }}>
-              Total Users: {tenantStats?.total_users || 0}
-            </div>
-          </Card>
-        </Col>
-
-        {/* Current Month Cost */}
-        <Col xs={24} sm={12} lg={6}>
-          <Card>
-            <Statistic
-              title="Current Month Cost"
-              value={billingStats?.current_month_cost || 0}
-              prefix={<DollarOutlined />}
-              precision={2}
-              valueStyle={{ color: '#cf1322' }}
-            />
-            <div style={{ marginTop: 16, fontSize: 12, color: '#666' }}>
-              Total Cost: ${billingStats?.total_cost || 0}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-        {/* GPU Utilization */}
-        <Col xs={24} lg={12}>
-          <Card title="GPU Utilization">
-            <div style={{ padding: '20px 0' }}>
-              <Progress
-                type="dashboard"
-                percent={Math.round(gpuUtilization)}
-                strokeColor={{
-                  '0%': '#108ee9',
-                  '100%': '#87d068',
-                }}
-              />
-              <div style={{ textAlign: 'center', marginTop: 16 }}>
-                <Statistic
-                  title="GPU Quota"
-                  value={tenantStats?.gpu_quota || 0}
-                  suffix={<ThunderboltOutlined />}
-                />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 20 }}>
+                {card.trend && (
+                  <>
+                    {card.trend.isUp ? (
+                      <ArrowUpOutlined style={{ color: '#52c41a', fontSize: 12 }} />
+                    ) : (
+                      <ArrowDownOutlined style={{ color: '#ff4d4f', fontSize: 12 }} />
+                    )}
+                    <Text style={{ color: card.trend.isUp ? '#52c41a' : '#ff4d4f', fontSize: 12 }}>
+                      {card.trend.value}
+                    </Text>
+                  </>
+                )}
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  {card.status}
+                </Text>
               </div>
-            </div>
-          </Card>
-        </Col>
+            </Card>
+          </div>
+        ))}
+      </div>
 
-        {/* Storage Utilization */}
-        <Col xs={24} lg={12}>
-          <Card title="Storage Utilization">
-            <div style={{ padding: '20px 0' }}>
-              <Progress
-                type="dashboard"
-                percent={Math.round(storageUtilization)}
-                strokeColor={{
-                  '0%': '#108ee9',
-                  '100%': '#87d068',
-                }}
-              />
-              <div style={{ textAlign: 'center', marginTop: 16 }}>
-                <Statistic
-                  title="Storage Quota"
-                  value={tenantStats?.storage_quota_gb || 0}
-                  suffix="GB"
-                  prefix={<DatabaseOutlined />}
-                />
+      {/* 集群概览 */}
+      <Card
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 16 }}>🖥️</span>
+            <Text strong style={{ fontSize: 14 }}>集群概览</Text>
+          </div>
+        }
+        bordered={false}
+        style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.06)', marginBottom: '16px' }}
+        bodyStyle={{ padding: '12px' }}
+      >
+        <div style={{ padding: '8px 0' }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "16px", alignItems: 'flex-end' }}>
+            {clusterData.map((item, index) => (
+              <div key={index}>
+                <div style={{ textAlign: 'center' }}>
+                  {/* 数字标签 */}
+                  <div style={{ marginBottom: 4 }}>
+                    <Text style={{ fontSize: 14, fontWeight: 600, color: item.color }}>
+                      {item.count}
+                    </Text>
+                  </div>
+                  {/* 柱状图 - 降低最大高度到120px */}
+                  <div
+                    style={{
+                      height: `${(item.count / maxCount) * 120}px`,
+                      minHeight: '40px',
+                      backgroundColor: item.color,
+                      borderRadius: '4px 4px 0 0',
+                      transition: 'all 0.3s',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+                    }}
+                  />
+                  {/* 型号标签 */}
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '4px',
+                      backgroundColor: '#f5f5f5',
+                      borderRadius: 4,
+                    }}
+                  >
+                    <Text strong style={{ fontSize: 12 }}>
+                      {item.model}
+                    </Text>
+                  </div>
+                </div>
               </div>
-            </div>
-          </Card>
-        </Col>
-      </Row>
+            ))}
+          </div>
+        </div>
+      </Card>
 
-      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-        <Col span={24}>
-          <Card title="Quick Actions">
-            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-              <a href="/dashboard/jobs" style={{ textDecoration: 'none' }}>
-                <Card.Grid style={{ width: 200, textAlign: 'center' }}>
-                  <RocketOutlined style={{ fontSize: 32, marginBottom: 8 }} />
-                  <div>Create Job</div>
-                </Card.Grid>
-              </a>
-              <a href="/dashboard/gpu" style={{ textDecoration: 'none' }}>
-                <Card.Grid style={{ width: 200, textAlign: 'center' }}>
-                  <CloudServerOutlined style={{ fontSize: 32, marginBottom: 8 }} />
-                  <div>View GPUs</div>
-                </Card.Grid>
-              </a>
-              <a href="/dashboard/workflows" style={{ textDecoration: 'none' }}>
-                <Card.Grid style={{ width: 200, textAlign: 'center' }}>
-                  <ThunderboltOutlined style={{ fontSize: 32, marginBottom: 8 }} />
-                  <div>Create Workflow</div>
-                </Card.Grid>
-              </a>
-              <a href="/dashboard/monitoring" style={{ textDecoration: 'none' }}>
-                <Card.Grid style={{ width: 200, textAlign: 'center' }}>
-                  <DatabaseOutlined style={{ fontSize: 32, marginBottom: 8 }} />
-                  <div>View Metrics</div>
-                </Card.Grid>
-              </a>
+      {/* GPU型号详情 */}
+      <div style={{ marginTop: "16px" }}>
+        <div>
+          <Card
+            title={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 16 }}>📊</span>
+                <Text strong style={{ fontSize: 14 }}>GPU型号详情</Text>
+              </div>
+            }
+            bordered={false}
+            style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.06)', marginBottom: '16px' }}
+            bodyStyle={{ padding: '12px' }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px" }}>
+              {clusterData.map((item, index) => (
+                <div key={index}>
+                  <div
+                    style={{
+                      padding: 10,
+                      backgroundColor: '#fafafa',
+                      borderRadius: 6,
+                      borderLeft: `4px solid ${item.color}`,
+                    }}
+                  >
+                    <div style={{ marginBottom: 4 }}>
+                      <Text strong style={{ fontSize: 13 }}>{item.model}</Text>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2, fontSize: 11 }}>
+                      <Text type="secondary">总数量:</Text>
+                      <Text strong>{item.count}</Text>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2, fontSize: 11 }}>
+                      <Text type="secondary">已使用:</Text>
+                      <Text strong style={{ color: '#1890ff' }}>
+                        {Math.floor(item.count * 0.7)}
+                      </Text>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                      <Text type="secondary">可用:</Text>
+                      <Text strong style={{ color: '#52c41a' }}>
+                        {Math.floor(item.count * 0.3)}
+                      </Text>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </Card>
-        </Col>
-      </Row>
-    </DashboardLayout>
+        </div>
+      </div>
+
+      {/* 快速操作 */}
+      <div style={{ marginTop: "16px" }}>
+        <div>
+          <Card
+            title={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 16 }}>⚡</span>
+                <Text strong style={{ fontSize: 14 }}>快速操作</Text>
+              </div>
+            }
+            bordered={false}
+            style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}
+            bodyStyle={{ padding: '12px' }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px" }}>
+              {[
+                { icon: '🚀', title: '创建任务', path: '/dashboard/jobs', color: '#1890ff' },
+                { icon: '🎮', title: '查看GPU', path: '/dashboard/gpu', color: '#52c41a' },
+                { icon: '🔄', title: '创建工作流', path: '/dashboard/workflows', color: '#722ed1' },
+                { icon: '📈', title: '查看监控', path: '/dashboard/monitoring', color: '#fa8c16' },
+              ].map((item, index) => (
+                <div key={index}>
+                  <a href={item.path} style={{ textDecoration: 'none' }}>
+                    <div
+                      style={{
+                        padding: 12,
+                        textAlign: 'center',
+                        backgroundColor: '#fafafa',
+                        borderRadius: 6,
+                        cursor: 'pointer',
+                        transition: 'all 0.3s',
+                        border: '2px solid transparent',
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = `${item.color}10`;
+                        e.currentTarget.style.borderColor = item.color;
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = '#fafafa';
+                        e.currentTarget.style.borderColor = 'transparent';
+                      }}
+                    >
+                      <div style={{ fontSize: 24, marginBottom: 4 }}>{item.icon}</div>
+                      <Text strong style={{ fontSize: 12 }}>{item.title}</Text>
+                    </div>
+                  </a>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
   );
 }

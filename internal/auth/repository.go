@@ -43,6 +43,9 @@ func (r *Repository) CreateTenant(ctx context.Context, tenant *Tenant) error {
 		if err != nil {
 			return fmt.Errorf("failed to marshal metadata: %w", err)
 		}
+	} else {
+		// Use empty JSON object for nil metadata
+		metadataJSON = []byte("{}")
 	}
 
 	err = r.db.DB.QueryRowContext(
@@ -80,6 +83,9 @@ func (r *Repository) CreateUser(ctx context.Context, user *User) error {
 		if err != nil {
 			return fmt.Errorf("failed to marshal metadata: %w", err)
 		}
+	} else {
+		// Use empty JSON object for nil metadata
+		metadataJSON = []byte("{}")
 	}
 
 	err = r.db.DB.QueryRowContext(

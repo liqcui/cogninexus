@@ -136,26 +136,44 @@ func (r *Repository) GetWorkflow(ctx context.Context, id, tenantID string) (*Wor
 // ListWorkflows lists workflows with filters
 func (r *Repository) ListWorkflows(ctx context.Context, tenantID string, req *ListWorkflowsRequest) ([]*Workflow, int, error) {
 	// Build query with filters
-	query := `
+	whereClause := ""
+	var args []interface{}
+	argCount := 0
+
+	// Only filter by tenant_id if it's a valid UUID
+	// In development mode, tenantID might be "default-tenant" which is not a UUID
+	if tenantID != "" && tenantID != "default-tenant" {
+		whereClause = "WHERE tenant_id = $1"
+		args = append(args, tenantID)
+		argCount = 1
+	}
+
+	query := fmt.Sprintf(`
 		SELECT id, name, tenant_id, user_id, template_id, argo_workflow_name,
-			   argo_namespace, status, spec, parameters, started_at, finished_at,
-			   message, progress, created_at, updated_at
+			   argo_namespace, status, spec, created_at, updated_at,
+			   started_at, finished_at
 		FROM workflows
-		WHERE tenant_id = $1
-	`
-	args := []interface{}{tenantID}
-	argCount := 1
+		%s
+	`, whereClause)
 
 	if req.Status != "" {
 		argCount++
-		query += fmt.Sprintf(" AND status = $%d", argCount)
+		if whereClause == "" {
+			query += fmt.Sprintf(" WHERE status = $%d", argCount)
+		} else {
+			query += fmt.Sprintf(" AND status = $%d", argCount)
+		}
 		args = append(args, req.Status)
 	}
 
 	// Count total
-	countQuery := "SELECT COUNT(*) FROM workflows WHERE tenant_id = $1"
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM workflows %s", whereClause)
 	if req.Status != "" {
-		countQuery += " AND status = $2"
+		if whereClause == "" {
+			countQuery += " WHERE status = $1"
+		} else {
+			countQuery += " AND status = $2"
+		}
 	}
 
 	var total int
@@ -199,9 +217,9 @@ func (r *Repository) ListWorkflows(ctx context.Context, tenantID string, req *Li
 	workflows := make([]*Workflow, 0)
 	for rows.Next() {
 		workflow := &Workflow{}
-		var specJSON, parametersJSON []byte
-		var startedAt, finishedAt sql.NullTime
-		var templateID, argoWorkflowName, message, progress sql.NullString
+		var specJSON []byte
+		var startedAt, completedAt sql.NullTime
+		var templateID, argoWorkflowName, argoNamespace sql.NullString
 
 		err := rows.Scan(
 			&workflow.ID,
@@ -210,46 +228,38 @@ func (r *Repository) ListWorkflows(ctx context.Context, tenantID string, req *Li
 			&workflow.UserID,
 			&templateID,
 			&argoWorkflowName,
-			&workflow.ArgoNamespace,
+			&argoNamespace,
 			&workflow.Status,
 			&specJSON,
-			&parametersJSON,
-			&startedAt,
-			&finishedAt,
-			&message,
-			&progress,
 			&workflow.CreatedAt,
 			&workflow.UpdatedAt,
+			&startedAt,
+			&completedAt,
 		)
 		if err != nil {
 			return nil, 0, err
 		}
 
-		if err := json.Unmarshal(specJSON, &workflow.Spec); err != nil {
-			return nil, 0, fmt.Errorf("failed to unmarshal spec: %w", err)
-		}
-
-		if err := json.Unmarshal(parametersJSON, &workflow.Parameters); err != nil {
-			return nil, 0, fmt.Errorf("failed to unmarshal parameters: %w", err)
-		}
-
+		// Set nullable fields
 		if templateID.Valid {
 			workflow.TemplateID = templateID.String
 		}
 		if argoWorkflowName.Valid {
 			workflow.ArgoWorkflowName = argoWorkflowName.String
 		}
-		if message.Valid {
-			workflow.Message = message.String
+		if argoNamespace.Valid {
+			workflow.ArgoNamespace = argoNamespace.String
 		}
-		if progress.Valid {
-			workflow.Progress = progress.String
+
+		if err := json.Unmarshal(specJSON, &workflow.Spec); err != nil {
+			return nil, 0, fmt.Errorf("failed to unmarshal spec: %w", err)
 		}
+
 		if startedAt.Valid {
 			workflow.StartedAt = &startedAt.Time
 		}
-		if finishedAt.Valid {
-			workflow.FinishedAt = &finishedAt.Time
+		if completedAt.Valid {
+			workflow.FinishedAt = &completedAt.Time
 		}
 
 		workflows = append(workflows, workflow)
@@ -267,6 +277,18 @@ func (r *Repository) UpdateWorkflowStatus(ctx context.Context, id string, status
 	`
 
 	_, err := r.db.ExecContext(ctx, query, status, message, time.Now(), id)
+	return err
+}
+
+// UpdateWorkflowArgoName updates a workflow's Argo workflow name
+func (r *Repository) UpdateWorkflowArgoName(ctx context.Context, id, argoWorkflowName string) error {
+	query := `
+		UPDATE workflows
+		SET argo_workflow_name = $1, updated_at = $2
+		WHERE id = $3
+	`
+
+	_, err := r.db.ExecContext(ctx, query, argoWorkflowName, time.Now(), id)
 	return err
 }
 
@@ -498,20 +520,24 @@ func (r *Repository) GetWorkflowStatistics(ctx context.Context, tenantID string)
 		TemplateUsage:   make(map[string]int64),
 	}
 
+	// Build WHERE clause based on tenant_id
+	whereClause := ""
+	var args []interface{}
+	if tenantID != "" {
+		whereClause = "WHERE tenant_id = $1"
+		args = append(args, tenantID)
+	}
+
 	// Total workflows
-	err := r.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM workflows WHERE tenant_id = $1",
-		tenantID,
-	).Scan(&stats.TotalWorkflows)
+	query := fmt.Sprintf("SELECT COUNT(*) FROM workflows %s", whereClause)
+	err := r.db.QueryRowContext(ctx, query, args...).Scan(&stats.TotalWorkflows)
 	if err != nil {
 		return nil, err
 	}
 
 	// Status breakdown
-	rows, err := r.db.QueryContext(ctx,
-		"SELECT status, COUNT(*) FROM workflows WHERE tenant_id = $1 GROUP BY status",
-		tenantID,
-	)
+	query = fmt.Sprintf("SELECT status, COUNT(*) FROM workflows %s GROUP BY status", whereClause)
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -536,22 +562,36 @@ func (r *Repository) GetWorkflowStatistics(ctx context.Context, tenantID string)
 	}
 
 	// Average duration
-	err = r.db.QueryRowContext(ctx, `
+	whereClauseWithTime := whereClause
+	if whereClauseWithTime == "" {
+		whereClauseWithTime = "WHERE started_at IS NOT NULL AND finished_at IS NOT NULL"
+	} else {
+		whereClauseWithTime = whereClause + " AND started_at IS NOT NULL AND finished_at IS NOT NULL"
+	}
+	query = fmt.Sprintf(`
 		SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (finished_at - started_at))), 0)
 		FROM workflows
-		WHERE tenant_id = $1 AND started_at IS NOT NULL AND finished_at IS NOT NULL
-	`, tenantID).Scan(&stats.AverageDuration)
+		%s
+	`, whereClauseWithTime)
+	err = r.db.QueryRowContext(ctx, query, args...).Scan(&stats.AverageDuration)
 	if err != nil {
 		return nil, err
 	}
 
 	// Template usage
-	rows, err = r.db.QueryContext(ctx, `
+	whereClauseWithTemplate := whereClause
+	if whereClauseWithTemplate == "" {
+		whereClauseWithTemplate = "WHERE template_id IS NOT NULL"
+	} else {
+		whereClauseWithTemplate = whereClause + " AND template_id IS NOT NULL"
+	}
+	query = fmt.Sprintf(`
 		SELECT template_id, COUNT(*)
 		FROM workflows
-		WHERE tenant_id = $1 AND template_id IS NOT NULL
+		%s
 		GROUP BY template_id
-	`, tenantID)
+	`, whereClauseWithTemplate)
+	rows, err = r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
